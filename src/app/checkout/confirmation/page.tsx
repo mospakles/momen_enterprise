@@ -16,6 +16,7 @@ import { itemFromProduct, track } from "@/lib/analytics";
 import { EASE_HOUSE } from "@/lib/motion/ease";
 import { SplitText } from "@/lib/motion/SplitText";
 import { placeholderFor } from "@/lib/brand-images";
+import BankTransferDetails from "@/components/payment/BankTransferDetails";
 
 function ConfirmationContent() {
   const params = useSearchParams();
@@ -104,8 +105,13 @@ function ConfirmationContent() {
       {order.paymentMethod === "transfer" && !paid && (
         <div className="mt-12 border-l-2 border-terracotta bg-bone/60 p-6 text-sm leading-relaxed text-ink/75">
           <p className="label mb-2 text-terracotta">To complete your order</p>
-          Pay <strong>{formatNaira(order.total)}</strong> by bank transfer using <strong>{order.id}</strong> as the reference. We&rsquo;ll confirm by email
-          once it&rsquo;s reconciled. <Link href="/contact" className="underline underline-offset-2">Contact us</Link> for the account details.
+          <p>
+            Transfer <strong>{formatNaira(order.total)}</strong> to the account below, with <strong>{order.id}</strong> as the reference. We&rsquo;ll
+            confirm by email once it arrives, and your order goes to the atelier.
+          </p>
+          <div className="mt-4 max-w-md">
+            <BankTransferDetails amount={order.total} reference={order.id} />
+          </div>
         </div>
       )}
 

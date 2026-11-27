@@ -25,6 +25,7 @@ import { EASE_HOUSE } from "@/lib/motion/ease";
 import { toast } from "@/lib/toast";
 import { effectivePrice, needsMeasurements } from "@/lib/product-utils";
 import MeasurementStatus, { measureHref } from "@/components/shop/MeasurementStatus";
+import BankTransferDetails from "@/components/payment/BankTransferDetails";
 
 const STEPS = ["Contact", "Delivery", "Payment", "Review"] as const;
 const FORM_KEY = "momen.checkout.form";
@@ -594,8 +595,16 @@ export default function CheckoutPage() {
                     onSelect={() => setPayment("transfer")}
                     title="Direct bank transfer"
                     price="Manual"
-                    lines={["We reserve your order and send transfer details. Production begins once payment clears."]}
+                    lines={["We reserve your order while you transfer. Production begins once payment clears."]}
                   />
+                  {payment === "transfer" && (
+                    <div className="border border-line p-4">
+                      <p className="mb-2 text-sm text-ink/70">
+                        Pay into this account after you place your order. Use your order number as the reference; you&rsquo;ll see it on the next page.
+                      </p>
+                      <BankTransferDetails />
+                    </div>
+                  )}
                   <p className="pt-2 text-xs text-ink/55">All prices in Naira (₦). International currencies are coming soon.</p>
                 </div>
               )}

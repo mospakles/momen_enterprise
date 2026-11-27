@@ -14,6 +14,7 @@ import { apiRequest } from "@/lib/api";
 import { orderPhase, PHASES } from "@/lib/order-phases";
 import { replyByPhrase } from "@/lib/quote";
 import OrderPhases from "@/components/account/OrderPhases";
+import BankTransferDetails from "@/components/payment/BankTransferDetails";
 
 export default function OrderTrackingPage() {
   const { id } = useParams<{ id: string }>();
@@ -91,6 +92,18 @@ export default function OrderTrackingPage() {
           <p className="text-sm text-ink/80">
             We&rsquo;re reviewing your design. We&rsquo;ll send your invoice {replyByPhrase(order.preferredContact)}. Nothing has been charged.
           </p>
+        </div>
+      )}
+
+      {order.paymentMethod === "transfer" && order.paymentStatus === "pending" && !order.cancelledAt && order.total > 0 && (
+        <div className="mb-8 border border-terracotta bg-bone/60 p-5">
+          <p className="eyebrow mb-1 text-terracotta">Awaiting your transfer</p>
+          <p className="mb-4 text-sm text-ink/80">
+            Transfer {formatNaira(order.total)} with {order.id} as the reference. We&rsquo;ll confirm by email once it arrives.
+          </p>
+          <div className="max-w-md">
+            <BankTransferDetails amount={order.total} reference={order.id} />
+          </div>
         </div>
       )}
 
