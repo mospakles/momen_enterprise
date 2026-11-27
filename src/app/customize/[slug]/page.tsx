@@ -20,6 +20,9 @@ import { Button } from "@/components/ui/Button";
 import MeasurementCapture from "@/components/measurement/MeasurementCapture";
 import { effectivePrice, sizingModeOf } from "@/lib/product-utils";
 import { fieldGuide, resolveMeasurementPlan, type MeasurementPlan } from "@/lib/measurement-guide";
+import { useCustomerAuth } from "@/lib/customer-auth-context";
+import { isPricedOnRequest, replyByPhrase, OWN_DESIGN_SLUG, type ContactChannel } from "@/lib/quote";
+import QuoteRequestForm, { QUOTE_FORM_ID } from "@/components/customize/QuoteRequestForm";
 
 const MAX_REFERENCE_IMAGES = 6;
 const MAX_UPLOAD_BYTES = 1.8 * 1024 * 1024;
@@ -67,6 +70,8 @@ interface Draft {
   look?: string;
   /** Date needed by, YYYY-MM-DD. */
   neededBy?: string;
+  /** A quote request can go without measurements; we ask once it's agreed. */
+  measurementsLater?: boolean;
 }
 
 type StepKey = "customize" | "measurements" | "preferences" | "review";
@@ -110,6 +115,11 @@ function Wizard({ product }: { product: Product }) {
   const { fabrics, colorSwatches, customizationGroups, categories, measurementFieldDefs } = useAdminStore();
   const { addCustomItem } = useCart();
   const { profiles } = useMeasurements();
+  const { currentUser } = useCustomerAuth();
+  // No set price: the customer sends it for a quote instead of paying.
+  const quote = isPricedOnRequest(product);
+  const ownDesign = product.slug === OWN_DESIGN_SLUG;
+  const [sent, setSent] = useState<{ id: string; channel: ContactChannel } | null>(null);
 
   const [draft, setDraft] = useState<Draft>(() => {
     if (typeof window === "undefined") return defaultDraft(product);
@@ -145,10 +155,10 @@ function Wizard({ product }: { product: Product }) {
   const steps = useMemo(() => {
     const list: { key: StepKey; label: string; hint: string }[] = [{ key: "customize", label: "Design", hint: "Fabric, colour and details" }];
     if (needsMeasurements) list.push({ key: "measurements", label: "Measurements", hint: `${plan.fields.length} measurements, guided` });
-    if (allowsReferences) list.push({ key: "preferences", label: "Inspiration", hint: "Optional photos and notes" });
-    list.push({ key: "review", label: "Review", hint: "Check and pay" });
+    if (allowsReferences) list.push({ key: "preferences", label: ownDesign ? "Your design" : "Inspiration", hint: ownDesign ? "Your photos and notes" : "Optional photos and notes" });
+    list.push({ key: "review", label: "Review", hint: quote ? "Check and send" : "Check and pay" });
     return list;
-  }, [needsMeasurements, allowsReferences, plan.fields.length]);
+  }, [needsMeasurements, allowsReferences, plan.fields.length, ownDesign, quote]);
 
   const [stepIndex, setStepIndex] = useState(0);
   const clampedIndex = Math.min(stepIndex, steps.length - 1);
@@ -169,7 +179,10 @@ function Wizard({ product }: { product: Product }) {
   const unitPrice = basePrice + customizationCost;
   const total = unitPrice * draft.quantity;
 
-  const measurementFilled = !needsMeasurements || draft.measurementMode === "profile" || draft.measurementMode === "manual";
+  const measurementFilled =
+    !needsMeasurements || draft.measurementMode === "profile" || draft.measurementMode === "manual" || (quote && Boolean(draft.measurementsLater));
+  // Your Own Design has nothing to go on without the customer's photos or words.
+  const designMissing = ownDesign && draft.referenceImages.length === 0 && !draft.specialInstructions.trim();
 
   function designProblems() {
     const problems: string[] = [];
@@ -195,17 +208,27 @@ function Wizard({ product }: { product: Product }) {
         toast("Add your measurements first", { description: "Save them at the end of the measuring steps.", variant: "error" });
         return;
       }
+      const pIndex = steps.findIndex((s) => s.key === "preferences");
+      if (pIndex >= 0 && index > pIndex && designMissing) {
+        setStepIndex(pIndex);
+        toast("Show us your design first", { description: "Upload a photo or sketch, or describe what you'd like made.", variant: "error" });
+        return;
+      }
     }
     setDesignErrors([]);
     setStepIndex(index);
     requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
-  function addToBag(thenCheckout: boolean) {
-    if (placing) return;
-    if (designProblems().length || !measurementFilled) return goTo(steps.length - 1);
-    setPlacing(true);
-    const customOrder: CustomOrderDetails = {
+  function measurementFor() {
+    if (!needsMeasurements) return undefined;
+    if (draft.measurementMode === "profile") return { mode: "profile" as const, profileId: draft.profileId, unit: draft.measurementUnit };
+    if (draft.measurementMode === "manual") return { mode: "manual" as const, values: draft.measurementValues, unit: draft.measurementUnit };
+    return undefined;
+  }
+
+  function customOrderDetails(): CustomOrderDetails {
+    return {
       fabricId: draft.fabricId,
       primaryColor: draft.primaryColor,
       secondaryColor: draft.secondaryColor,
@@ -216,27 +239,67 @@ function Wizard({ product }: { product: Product }) {
       look: draft.look,
       neededBy: draft.neededBy,
     };
+  }
+
+  /** The line as the API takes it, for a quote request. */
+  function quoteLine() {
+    return {
+      productId: product.id,
+      size: needsMeasurements ? "Made-to-Measure" : draft.size,
+      color: draft.primaryColor ?? product.colors[0]?.name ?? "",
+      quantity: draft.quantity,
+      fit: needsMeasurements ? "measure" : "standard",
+      customizations: draft.styleChoices,
+      customOrder: customOrderDetails(),
+      measurement: measurementFor() ?? { mode: "pending", unit: draft.measurementUnit },
+    };
+  }
+
+  function clearDrafts() {
+    try {
+      localStorage.removeItem(draftKey(product.slug));
+      localStorage.removeItem(`measure-draft-${product.slug}-wizard`);
+    } catch {}
+  }
+
+  function addToBag(thenCheckout: boolean) {
+    if (placing) return;
+    if (designProblems().length || !measurementFilled) return goTo(steps.length - 1);
+    setPlacing(true);
+    const customOrder = customOrderDetails();
     addCustomItem({
       product,
       size: needsMeasurements ? "Made-to-Measure" : draft.size,
       color: draft.primaryColor ?? product.colors[0]?.name ?? "",
       quantity: draft.quantity,
       fit: needsMeasurements ? "measure" : "standard",
-      measurement: needsMeasurements
-        ? draft.measurementMode === "profile"
-          ? { mode: "profile", profileId: draft.profileId, unit: draft.measurementUnit }
-          : { mode: "manual", values: draft.measurementValues, unit: draft.measurementUnit }
-        : undefined,
+      measurement: measurementFor(),
       customizations: draft.styleChoices,
       customOrder,
       customizationCost,
     });
-    try {
-      localStorage.removeItem(draftKey(product.slug));
-      localStorage.removeItem(`measure-draft-${product.slug}-wizard`);
-    } catch {}
+    clearDrafts();
     toast(thenCheckout ? "Added, taking you to checkout" : "Added to your bag", { description: product.name, variant: "success" });
     router.push(thenCheckout ? "/checkout" : "/cart");
+  }
+
+  if (sent) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-20 text-center sm:px-6">
+        <p className="label text-clay">Request sent</p>
+        <h1 className="display mt-3 text-[clamp(2.1rem,4.5vw,3.2rem)]">Thank you. We&rsquo;ve got your design.</h1>
+        <p className="mx-auto mt-4 max-w-md text-ink/70">
+          We&rsquo;ll review it and send your invoice {replyByPhrase(sent.channel)}, usually within two working days. Nothing has been charged.
+        </p>
+        <p className="mt-6 text-sm text-ink/60">
+          Your reference: <span className="font-medium text-ink">{sent.id}</span>
+        </p>
+        <div className="mt-10 flex flex-wrap justify-center gap-4">
+          <Button href={currentUser ? `/orders/${sent.id}` : "/made-to-measure"}>{currentUser ? "View your request" : "Back to Bespoke"}</Button>
+          <Button href="/made-to-measure" variant="secondary">Keep browsing</Button>
+        </div>
+      </div>
+    );
   }
 
   const isLast = currentKey === "review";
@@ -248,13 +311,13 @@ function Wizard({ product }: { product: Product }) {
         ← {product.name}
       </Link>
       <p className="label mt-6 text-clay">Bespoke · {plan.styleName}</p>
-      <h1 className="display mt-2 text-[clamp(2.1rem,4.5vw,3.2rem)]">Design your {product.name}</h1>
+      <h1 className="display mt-2 text-[clamp(2.1rem,4.5vw,3.2rem)]">{ownDesign ? "Tell us about your design" : `Design your ${product.name}`}</h1>
 
       {/* Progress: completed steps are clickable, later ones are locked
           until the earlier ones are done. */}
       <nav aria-label="Bespoke order progress" className="mt-8">
         <ol className="grid grid-cols-[repeat(var(--n),minmax(0,1fr))] gap-1.5" style={{ "--n": steps.length + 1 } as React.CSSProperties}>
-          {[...steps, { key: "checkout" as const, label: "Checkout", hint: "Delivery and payment" }].map((s, i) => {
+          {[...steps, quote ? { key: "checkout" as const, label: "Quote", hint: "We review and invoice you" } : { key: "checkout" as const, label: "Checkout", hint: "Delivery and payment" }].map((s, i) => {
             const current = i === clampedIndex;
             const doneStep = i < clampedIndex;
             const reachable = s.key !== "checkout" && i <= clampedIndex + 1;
@@ -322,6 +385,7 @@ function Wizard({ product }: { product: Product }) {
                       profileId: payload.profileId,
                       measurementValues: payload.values ?? {},
                       measurementUnit: payload.unit,
+                      measurementsLater: false,
                     }));
                     // Not goTo(): its "measurements saved?" check would still
                     // see the state from before this save.
@@ -330,9 +394,26 @@ function Wizard({ product }: { product: Product }) {
                   }}
                 />
               </div>
+              {quote && (
+                <p className="mt-8 border-t border-line pt-5 text-sm text-ink/70">
+                  Not ready to measure?{" "}
+                  <button
+                    type="button"
+                    className="underline underline-offset-4 hover:text-ink"
+                    onClick={() => {
+                      setDraft((d) => ({ ...d, measurementsLater: true }));
+                      setStepIndex(clampedIndex + 1);
+                      requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+                    }}
+                  >
+                    Send them later
+                  </button>
+                  . We&rsquo;ll ask for them once your quote is agreed.
+                </p>
+              )}
             </div>
           )}
-          {currentKey === "preferences" && <PreferencesStep product={product} draft={draft} update={update} />}
+          {currentKey === "preferences" && <PreferencesStep product={product} draft={draft} update={update} ownDesign={ownDesign} />}
           {currentKey === "review" && (
             <ReviewStep
               product={product}
@@ -343,6 +424,7 @@ function Wizard({ product }: { product: Product }) {
               plan={plan}
               basePrice={basePrice}
               total={total}
+              quote={quote}
               profileLabel={profiles.find((p) => p.id === draft.profileId)?.label}
               onEditStep={(key) => goTo(steps.findIndex((s) => s.key === key))}
             />
@@ -364,7 +446,18 @@ function Wizard({ product }: { product: Product }) {
                 {continueLabel}
               </Button>
             )}
-            {isLast && (
+            {isLast && quote && (
+              <QuoteRequestForm
+                key={currentUser?.id ?? "guest"}
+                line={quoteLine}
+                onSent={(id, channel) => {
+                  clearDrafts();
+                  setSent({ id, channel });
+                  window.scrollTo({ top: 0 });
+                }}
+              />
+            )}
+            {isLast && !quote && (
               <>
                 <Button type="button" size="lg" onClick={() => addToBag(true)} disabled={placing}>
                   Continue to checkout · {formatNaira(total)}
@@ -391,7 +484,7 @@ function Wizard({ product }: { product: Product }) {
             </div>
           </div>
           <dl className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
-            <Row label="Base price" value={formatNaira(basePrice)} />
+            <Row label="Base price" value={quote ? "On request" : formatNaira(basePrice)} />
             {fabric && <Row label={`Fabric: ${fabric.name}`} value={fabricCost > 0 ? `+${formatNaira(fabricCost)}` : "Included"} />}
             {chosenStyles.map(({ group, choice }) => (
               <Row key={group.id} label={`${group.name}: ${choice.label}`} value={choice.additionalCost > 0 ? `+${formatNaira(choice.additionalCost)}` : "Included"} />
@@ -400,9 +493,13 @@ function Wizard({ product }: { product: Product }) {
           </dl>
           <div className="mt-4 flex items-baseline justify-between border-t border-line pt-4">
             <p className="font-medium">Total</p>
-            <p className="display text-2xl">{formatNaira(total)}</p>
+            <p className="display text-2xl">{quote ? "On request" : formatNaira(total)}</p>
           </div>
-          <p className="mt-2 text-xs leading-relaxed text-ink/55">Delivery and any express production fee are added at checkout, before you pay.</p>
+          <p className="mt-2 text-xs leading-relaxed text-ink/55">
+            {quote
+              ? "We price your design once we've reviewed it, and send the invoice with delivery included."
+              : "Delivery and any express production fee are added at checkout, before you pay."}
+          </p>
           {product.productionDays && (
             <p className="mt-3 text-xs text-ink/65">
               Made in {product.productionDays.standard[0]}–{product.productionDays.standard[1]} days
@@ -416,9 +513,13 @@ function Wizard({ product }: { product: Product }) {
       <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-line bg-ivory/95 px-4 py-3 backdrop-blur lg:hidden">
         <div>
           <p className="text-[11px] text-ink/55">Total</p>
-          <p className="display text-lg leading-none">{formatNaira(total)}</p>
+          <p className="display text-lg leading-none">{quote ? "On request" : formatNaira(total)}</p>
         </div>
-        {isLast ? (
+        {isLast && quote ? (
+          <button type="submit" form={QUOTE_FORM_ID} className="min-h-11 bg-ink px-5 text-sm text-ivory">
+            Send for a quote
+          </button>
+        ) : isLast ? (
           <button type="button" onClick={() => addToBag(true)} disabled={placing} className="min-h-11 bg-ink px-5 text-sm text-ivory disabled:opacity-50">
             Checkout
           </button>
@@ -484,7 +585,7 @@ function CustomizeStep({
               </button>
             ))}
           </div>
-          {!draft.look && <p className="mt-2 text-xs text-ink/50">Optional, but it helps us get it right first time.</p>}
+          {!draft.look && <p className="mt-2 text-xs text-ink/50">Optional, but it helps us get it right first time. Have your own version in mind? Upload it in the Inspiration step.</p>}
         </section>
       )}
 
@@ -687,7 +788,17 @@ function ColorField({
 
 /* ─────────────────────────────── Step 3: Preferences ─────────────────────────────── */
 
-function PreferencesStep({ product, draft, update }: { product: Product; draft: Draft; update: <K extends keyof Draft>(key: K, value: Draft[K]) => void }) {
+function PreferencesStep({
+  product,
+  draft,
+  update,
+  ownDesign,
+}: {
+  product: Product;
+  draft: Draft;
+  update: <K extends keyof Draft>(key: K, value: Draft[K]) => void;
+  ownDesign: boolean;
+}) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -732,14 +843,20 @@ function PreferencesStep({ product, draft, update }: { product: Product; draft: 
   return (
     <div className="space-y-10">
       <div>
-        <h2 className="display text-3xl">Inspiration</h2>
-        <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink/65">Optional. If there&rsquo;s a detail you want that isn&rsquo;t in the options, show or tell us. A tailor reviews every note before cutting and will contact you if anything needs agreeing.</p>
+        <h2 className="display text-3xl">{ownDesign ? "Your design" : "Inspiration"}</h2>
+        <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink/65">
+          {ownDesign
+            ? "Upload photos, screenshots or sketches of what you'd like made, or describe it below. Add at least one. We review every design and contact you with a quote."
+            : "Optional. Want your own version of this style, or a detail that isn't in the options? Upload it or tell us. A tailor reviews every note before cutting and will contact you if anything needs agreeing."}
+        </p>
       </div>
 
       {product.referenceImagesAllowed && (
         <section aria-labelledby="ref-heading">
           <p id="ref-heading" className="eyebrow mb-1">Reference photos</p>
-          <p className="mb-4 text-sm text-ink/60">Embroidery, a neckline, a sleeve, a colour pairing: photos or screenshots are perfect. Up to {MAX_REFERENCE_IMAGES}.</p>
+          <p className="mb-4 text-sm text-ink/60">
+            {ownDesign ? "The whole outfit or individual details" : "Embroidery, a neckline, a sleeve, a colour pairing"}: photos, screenshots or sketches are perfect. Up to {MAX_REFERENCE_IMAGES}.
+          </p>
           <button
             type="button"
             disabled={uploading || full}
@@ -778,7 +895,7 @@ function PreferencesStep({ product, draft, update }: { product: Product; draft: 
                 rows={2}
                 value={draft.referenceNotes}
                 onChange={(e) => update("referenceNotes", e.target.value)}
-                placeholder="e.g. Just the sleeve, or the embroidery on the chest"
+                placeholder={ownDesign ? "e.g. The whole outfit, but in navy" : "e.g. Just the sleeve, or the embroidery on the chest"}
                 className="border border-line bg-ivory px-3 py-2.5 text-sm outline-none focus:border-ink"
               />
             </label>
@@ -789,9 +906,11 @@ function PreferencesStep({ product, draft, update }: { product: Product; draft: 
       {product.specialInstructionsAllowed && (
         <section>
           <label htmlFor="special-notes" className="eyebrow mb-1 block">
-            Notes for your tailor
+            {ownDesign ? "Describe your design" : "Notes for your tailor"}
           </label>
-          <p className="mb-3 text-sm text-ink/60">How you like it to fit, the occasion, a date you need it by, anything else.</p>
+          <p className="mb-3 text-sm text-ink/60">
+            {ownDesign ? "What it is, the fabric and colours, how you like it to fit, and the occasion." : "How you like it to fit, the occasion, a date you need it by, anything else."}
+          </p>
           <textarea
             id="special-notes"
             rows={5}
@@ -818,6 +937,7 @@ function ReviewStep({
   plan,
   basePrice,
   total,
+  quote,
   profileLabel,
   onEditStep,
 }: {
@@ -829,6 +949,7 @@ function ReviewStep({
   plan: MeasurementPlan;
   basePrice: number;
   total: number;
+  quote: boolean;
   profileLabel?: string;
   onEditStep: (key: StepKey) => void;
 }) {
@@ -848,8 +969,10 @@ function ReviewStep({
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="display text-3xl">Review your order</h2>
-        <p className="mt-2 text-sm text-ink/65">Check everything below. You can change any part before you pay.</p>
+        <h2 className="display text-3xl">{quote ? "Review your request" : "Review your order"}</h2>
+        <p className="mt-2 text-sm text-ink/65">
+          {quote ? "Check everything below, then send it to us. We'll review it and send your invoice." : "Check everything below. You can change any part before you pay."}
+        </p>
       </div>
 
       <section className="border border-line p-5">
@@ -897,7 +1020,9 @@ function ReviewStep({
       {needsMeasurements && (
         <section className="border border-line p-5">
           {heading("Measurements", "measurements")}
-          {draft.measurementMode === "profile" ? (
+          {draft.measurementsLater && draft.measurementMode !== "profile" && draft.measurementMode !== "manual" ? (
+            <p className="text-sm text-ink/70">You&rsquo;ll send these later. We&rsquo;ll ask for them once your quote is agreed.</p>
+          ) : draft.measurementMode === "profile" ? (
             <p className="text-sm text-ink/70">Using your saved measurements{profileLabel ? `: “${profileLabel}”` : ""}.</p>
           ) : Object.keys(draft.measurementValues).length === 0 ? (
             <p className="text-sm text-error">No measurements yet. Add them before you continue.</p>
@@ -944,7 +1069,7 @@ function ReviewStep({
       <section className="border border-line p-5">
         {heading("Price")}
         <dl className="space-y-2 text-sm">
-          <Row label="Base price" value={formatNaira(basePrice)} />
+          <Row label="Base price" value={quote ? "On request" : formatNaira(basePrice)} />
           {fabric && <Row label={`Fabric: ${fabric.name}`} value={fabric.additionalCost > 0 ? `+${formatNaira(fabric.additionalCost)}` : "Included"} />}
           {chosenStyles.map(({ group, choice }) => (
             <Row key={group.id} label={`${group.name}: ${choice.label}`} value={choice.additionalCost > 0 ? `+${formatNaira(choice.additionalCost)}` : "Included"} />
@@ -953,9 +1078,11 @@ function ReviewStep({
         </dl>
         <div className="mt-3 flex items-baseline justify-between border-t border-line pt-3">
           <span className="font-medium">Total for {draft.quantity === 1 ? "this piece" : `${draft.quantity} pieces`}</span>
-          <span className="display text-2xl">{formatNaira(total)}</span>
+          <span className="display text-2xl">{quote ? "On request" : formatNaira(total)}</span>
         </div>
-        <p className="mt-2 text-xs text-ink/55">Delivery and any express fee are shown at checkout before you pay.</p>
+        <p className="mt-2 text-xs text-ink/55">
+          {quote ? "We price your design after reviewing it. Nothing is charged until you accept our invoice." : "Delivery and any express fee are shown at checkout before you pay."}
+        </p>
       </section>
     </div>
   );

@@ -12,6 +12,7 @@ import { formatDate, formatNaira } from "@/lib/format";
 import { Button } from "@/components/ui/Button";
 import { apiRequest } from "@/lib/api";
 import { orderPhase, PHASES } from "@/lib/order-phases";
+import { replyByPhrase } from "@/lib/quote";
 import OrderPhases from "@/components/account/OrderPhases";
 
 export default function OrderTrackingPage() {
@@ -81,6 +82,15 @@ export default function OrderTrackingPage() {
       {!orderPhase(order).exception && (
         <div className="mb-14">
           <OrderPhases index={orderPhase(order).index} />
+        </div>
+      )}
+
+      {order.quoteRequested && order.paymentStatus === "pending" && !order.cancelledAt && (
+        <div className="mb-8 border border-brass bg-brass/5 p-5">
+          <p className="eyebrow mb-1 text-brass">Awaiting your quote</p>
+          <p className="text-sm text-ink/80">
+            We&rsquo;re reviewing your design. We&rsquo;ll send your invoice {replyByPhrase(order.preferredContact)}. Nothing has been charged.
+          </p>
         </div>
       )}
 
@@ -201,7 +211,7 @@ export default function OrderTrackingPage() {
           <p className="mt-3 text-ink/50">Estimated delivery</p>
           <p className="text-ink">{order.estimatedDelivery ? formatDate(order.estimatedDelivery) : "To be confirmed"}</p>
           <p className="mt-3 text-ink/50">Total</p>
-          <p className="font-display text-lg">{formatNaira(order.total)}</p>
+          <p className="font-display text-lg">{order.quoteRequested && order.total <= 0 ? "To be quoted" : formatNaira(order.total)}</p>
         </div>
       </div>
 

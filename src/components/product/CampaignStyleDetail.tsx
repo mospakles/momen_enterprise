@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAdminStore } from "@/lib/admin/store";
+import { OWN_DESIGN_SLUG } from "@/lib/quote";
 import { bespokeSlug, campaignPhoto, campaignPrice, campaignSizes, offeredColours, type CampaignStyle } from "@/lib/campaign-catalogue";
 import { formatNaira } from "@/lib/format";
 import { Gallery, type Media } from "./pdp/Gallery";
@@ -74,11 +75,27 @@ export default function CampaignStyleDetail({ style, madeToMeasure }: { style: C
               </select>
             </label>
           )}
-          <a href={enquiry} className="mt-7 inline-flex bg-ink px-5 py-3 text-sm font-medium text-ivory hover:bg-terracotta">
-            {madeToMeasure ? "Order bespoke" : "Order now"}
-          </a>
+          {madeToMeasure ? (
+            <Link href={`/customize/${bespokeSlug(style)}`} className="mt-7 inline-flex bg-ink px-5 py-3 text-sm font-medium text-ivory hover:bg-terracotta">
+              Order bespoke
+            </Link>
+          ) : (
+            <a href={enquiry} className="mt-7 inline-flex bg-ink px-5 py-3 text-sm font-medium text-ivory hover:bg-terracotta">
+              Order now
+            </a>
+          )}
           {!madeToMeasure && <p className="mt-3 max-w-sm text-sm text-ink/70">{isLookGallery ? "Choose a standard size and we’ll confirm availability for your preferred look." : "In stock and ready to ship. Choose your size and we’ll confirm your order."}</p>}
-          {madeToMeasure && <p className="mt-3 max-w-sm text-sm text-ink/70">Made to your measurements. We’ll confirm your measurements and delivery timing with you.</p>}
+          {madeToMeasure && (
+            <p className="mt-3 max-w-sm text-sm text-ink/70">
+              Pick a look or upload photos of your own version, then add your measurements.{" "}
+              {price ? "You pay at checkout." : "We’ll review your design and send your invoice. Nothing is charged online."}
+            </p>
+          )}
+          {madeToMeasure && (
+            <p className="mt-2 max-w-sm text-sm text-ink/70">
+              Something else in mind? <Link href={`/customize/${OWN_DESIGN_SLUG}`} className="underline underline-offset-4">Start from your own design</Link>.
+            </p>
+          )}
           <div className="mt-6 flex flex-wrap gap-5 text-sm">
             <Link href="/measurements" className="underline underline-offset-4">Size &amp; fit</Link>
             {style.readyToWear && style.bespoke && (

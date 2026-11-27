@@ -383,6 +383,10 @@ export interface Order {
   cancelledReason?: string;
   channel?: "web" | "admin" | "phone";
   customizationStatus?: CustomizationApprovalStatus;
+  /** Sent for a quote: nothing charged; the team invoices the customer
+   * through `preferredContact`. */
+  quoteRequested?: boolean;
+  preferredContact?: "whatsapp" | "phone" | "email";
 }
 
 export interface Address {

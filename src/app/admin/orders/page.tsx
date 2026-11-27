@@ -17,6 +17,7 @@ import { TextareaField } from "@/components/admin/ui/form";
 import { inRange } from "@/lib/admin/analytics";
 import { isMadeToMeasure } from "@/lib/product-utils";
 import { fieldGuide, resolveMeasurementPlan } from "@/lib/measurement-guide";
+import { contactChannelLabel } from "@/lib/quote";
 
 const EXCEPTION_STATUSES: OrderStatus[] = ["Payment Failed", "Cancelled", "Refund Requested", "Refunded", "Partially Refunded", "On Hold", "Awaiting Customer Response"];
 const ALL_STATUSES: OrderStatus[] = [...ORDER_STAGES, ...EXCEPTION_STATUSES];
@@ -107,7 +108,7 @@ function OrdersContent() {
     { key: "status", label: "Status", render: (o) => <StatusPill status={o.status ?? "Order Placed"} />, sortValue: (o) => o.status ?? "", csvValue: (o) => o.status ?? "" },
     { key: "payment", label: "Payment", render: (o) => <StatusPill status={o.paymentStatus} />, sortValue: (o) => o.paymentStatus, csvValue: (o) => o.paymentStatus },
     { key: "speed", label: "Speed", render: (o) => (o.productionSpeed === "express" ? <Badge tone="brass">Express</Badge> : <Badge>Standard</Badge>), sortValue: (o) => o.productionSpeed, csvValue: (o) => o.productionSpeed },
-    { key: "total", label: "Total", align: "right", render: (o) => formatNaira(o.total), sortValue: (o) => o.total, csvValue: (o) => o.total },
+    { key: "total", label: "Total", align: "right", render: (o) => (o.quoteRequested && o.total <= 0 ? "Quote request" : formatNaira(o.total)), sortValue: (o) => o.total, csvValue: (o) => o.total },
   ];
 
   function handleBulkStatus(status: OrderStatus) {
@@ -300,14 +301,23 @@ function OrderDrawer({
       <div className="mt-5 space-y-5">
         {tab === "details" && (
           <>
+            {order.quoteRequested && (
+              <div className="border border-brass bg-brass/5 p-4 text-sm">
+                <p className="eyebrow mb-1 text-brass">Quote request</p>
+                <p className="text-ink/80">
+                  Nothing has been charged. Review the design, then send the invoice by{" "}
+                  <span className="font-medium">{contactChannelLabel(order.preferredContact)}</span>
+                  {order.preferredContact === "email" ? ` to ${order.customerEmail}` : ` on ${order.address.phone}`}.
+                </p>
+              </div>
+            )}
             <Card>
               <p className="eyebrow mb-2">Customer</p>
               <p className="text-sm">{order.address.fullName}</p>
               <p className="text-sm text-ink/60">{order.customerEmail}</p>
               <p className="text-sm text-ink/60">{order.address.phone}</p>
               <p className="mt-2 text-sm text-ink/60">
-                {order.address.address}
-                {order.address.apartment ? `, ${order.address.apartment}` : ""}, {order.address.city}, {order.address.state}, {order.address.country}{" "}
+                {[order.address.address, order.address.apartment, order.address.city, order.address.state, order.address.country].filter(Boolean).join(", ")}{" "}
                 {order.address.postalCode}
               </p>
             </Card>

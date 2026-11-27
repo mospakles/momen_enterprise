@@ -315,7 +315,7 @@ function OrderCard({ order, products }: { order: Order; products: Product[] }) {
           <p className="label text-ink/50">{order.id} · {formatDate(order.date)}</p>
           <p className="display mt-2 text-2xl">{exception ?? PHASES[index]}</p>
         </div>
-        <p className="display text-2xl">{formatNaira(order.total)}</p>
+        <p className="display text-2xl">{order.quoteRequested && order.total <= 0 ? "To be quoted" : formatNaira(order.total)}</p>
       </div>
       <ul className="mt-6 flex gap-2">
         {order.items.slice(0, 5).map((i) => (
