@@ -83,8 +83,8 @@ function looksOf(product: Product) {
   return [...new Set([...product.colors.flatMap((c) => c.images ?? []), ...product.images])];
 }
 
-/** Bespoke is cut in 10 to 21 business days: about four weeks to be safe. */
-const SAFE_LEAD_DAYS = 28;
+/** Warn when the date is under three weeks away. */
+const SAFE_LEAD_DAYS = 21;
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 const daysUntil = (day: string) => Math.round((new Date(`${day}T12:00:00`).getTime() - Date.now()) / 86_400_000);
 
@@ -719,7 +719,7 @@ function CustomizeStep({
         />
         {tight && (
           <p role="status" className="mt-2 max-w-md text-xs leading-relaxed text-terracotta">
-            That&rsquo;s under four weeks away. Bespoke takes 10 to 21 business days, so message us before you pay and we&rsquo;ll confirm we can make it in time.
+            That&rsquo;s under three weeks away. Bespoke takes 10 to 21 business days, so message us before you pay and we&rsquo;ll confirm we can make it in time.
           </p>
         )}
       </section>
