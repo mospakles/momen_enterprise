@@ -61,7 +61,8 @@ export const MEDIA = {
   bespoke: shot("burgundy-robe-front", "A front view of the tonal embroidery on a burgundy robe", "50% 28%"),
   handoff: trousers,
   shopHero: trousers,
-  aboutHero: shot("ivory-and-blue-sets", "Two men in coordinated ivory and blue outfits", "50% 20%"),
+  aboutHero: { src: "/images/brand/hero-bespoke-fitting-warm-light.jpg", alt: "A tailor measuring a client in an ivory kaftan in the momen. atelier", pos: "60% 30%" },
+  contactHero: { src: "/images/brand/atelier-wide-negative-space.jpg", alt: "The momen. atelier in warm afternoon light, with tailors at work", pos: "50% 45%" },
   aboutFounder: { src: "/images/brand/founder-portrait-laughing-amber.jpg", alt: "Motunrayo Odusina, founder of momen., laughing in a violet and blue printed top", pos: "50% 30%" },
   aboutFounderDetails: [
     { src: "/images/brand/founder-portrait-laughing-studio.jpg", alt: "Motunrayo Odusina laughing in a black and magenta printed peplum dress", pos: "55% 30%" },
@@ -75,7 +76,7 @@ export const MEDIA = {
     bespoke: blue,
     accessories: cap,
   },
-  emptyBag: shot("ivory-textured-set-portrait", "A man in a textured ivory polo with his arms crossed", "50% 25%"),
+  emptyBag: { src: "/images/brand/accessories-still-life.jpg", alt: "Loafers, a fila, a leather bag and a watch arranged on stone plinths", pos: "40% 60%" },
   footer: shot("patterned-trousers-trio", "Three pairs of Ankara pants with tan, patchwork and striped cuffs", "50% 60%"),
   auth: {
     login: shot("blue-geometric-set-portrait", "A man in a sky-blue kaftan with a geometric placket and matching cap", "50% 25%"),

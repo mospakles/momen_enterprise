@@ -9,7 +9,7 @@ export default function PhotoBanner({
   title,
   children,
 }: {
-  shot: CampaignShot;
+  shot: Pick<CampaignShot, "src" | "alt" | "pos">;
   eyebrow?: string;
   title: string;
   children?: ReactNode;

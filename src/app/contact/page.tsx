@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { apiRequest } from "@/lib/api";
 import { useAdminStore } from "@/lib/admin/store";
 import PhotoBanner from "@/components/campaign/PhotoBanner";
-import { shots } from "@/lib/campaign-shots";
+import { MEDIA } from "@/components/journey/media";
 
 export default function ContactPage() {
   const [form, setForm] = useState({ name: "", email: "", topic: "Order Inquiry", message: "" });
@@ -32,7 +32,7 @@ export default function ContactPage() {
 
   return (
     <>
-      <PhotoBanner shot={shots("cobalt-trousers-duo-side")[0]} eyebrow="Contact" title="Get in Touch">Questions about an order, a measurement, or a custom piece — our team replies within 1–2 business days.</PhotoBanner>
+      <PhotoBanner shot={MEDIA.contactHero} eyebrow="Contact" title="Get in Touch">Questions about an order, a measurement, or a custom piece — our team replies within 1–2 business days.</PhotoBanner>
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-4 sm:px-6">
 
       <div className="mt-12 grid gap-12 sm:grid-cols-[1fr_1.4fr]">
