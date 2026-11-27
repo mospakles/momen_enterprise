@@ -49,6 +49,7 @@ import {
 } from "@/lib/brand-images";
 import { toast } from "@/lib/toast";
 import { findCampaignStyle } from "@/lib/campaign-catalogue";
+import { OWN_DESIGN_SLUG } from "@/lib/quote";
 
 const EMPTY_SYSTEM_SETTINGS: SystemSettings = {
   general: { brandName: "Momen", logoUrl: "", faviconUrl: "/favicon.ico", supportEmail: "", supportPhone: "", instagram: "", tiktok: "", pinterest: "" },
@@ -71,6 +72,8 @@ interface AdminStoreValue {
 
   // Catalog
   products: Product[];
+  /** The "Your Own Design" quote product. Kept out of `products` so it never lists in the shop. */
+  ownDesignProduct?: Product;
   upsertProduct: (p: Product) => void;
   deleteProduct: (id: string) => void;
   bulkUpdateProducts: (ids: string[], patch: Partial<Product>) => void;
@@ -331,6 +334,7 @@ export function AdminStoreProvider({ children }: { children: React.ReactNode }) 
   const visibleProducts = useMemo(() => isAdmin ? products : products
     .filter((product) => findCampaignStyle(product.slug))
     .map(withStorefrontImages), [isAdmin, products]);
+  const ownDesignProduct = useMemo(() => products.find((product) => product.slug === OWN_DESIGN_SLUG), [products]);
   const visibleCollections = useMemo(() => isAdmin ? collections : collections.map(withStorefrontCollectionCover), [isAdmin, collections]);
   const visibleCategories = useMemo(() => isAdmin ? categories : categories.map(withStorefrontCategoryCover), [isAdmin, categories]);
   const visibleBlogPosts = useMemo(() => isAdmin ? blogPosts : blogPosts.map((post) => ({
@@ -812,7 +816,7 @@ export function AdminStoreProvider({ children }: { children: React.ReactNode }) 
   const value = useMemo<AdminStoreValue>(
     () => ({
       isReady,
-      products: visibleProducts, upsertProduct, deleteProduct, bulkUpdateProducts,
+      products: visibleProducts, ownDesignProduct, upsertProduct, deleteProduct, bulkUpdateProducts,
       collections: visibleCollections, upsertCollection, deleteCollection,
       categories: visibleCategories, upsertCategory, deleteCategory,
       customizationGroups, upsertCustomizationGroup, deleteCustomizationGroup,
@@ -847,7 +851,7 @@ export function AdminStoreProvider({ children }: { children: React.ReactNode }) 
       systemHealthChecks: healthChecks,
     }),
     [
-      isReady, visibleProducts, upsertProduct, deleteProduct, bulkUpdateProducts,
+      isReady, visibleProducts, ownDesignProduct, upsertProduct, deleteProduct, bulkUpdateProducts,
       visibleCollections, upsertCollection, deleteCollection,
       visibleCategories, upsertCategory, deleteCategory,
       customizationGroups, upsertCustomizationGroup, deleteCustomizationGroup, measurementFieldDefs, setMeasurementFieldDefs,

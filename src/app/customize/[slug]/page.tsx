@@ -29,11 +29,13 @@ const MAX_UPLOAD_BYTES = 1.8 * 1024 * 1024;
 
 export default function CustomizePage() {
   const { slug } = useParams<{ slug: string }>();
-  const { products, isReady } = useAdminStore();
+  const { products, ownDesignProduct, isReady } = useAdminStore();
 
   if (!isReady) return <div className="mx-auto max-w-4xl px-4 py-24" />;
 
-  const product = products.find((p) => p.slug === slug && p.publishStatus === "published");
+  const product = (slug === OWN_DESIGN_SLUG ? [ownDesignProduct] : products).find(
+    (p) => p?.slug === slug && p.publishStatus === "published",
+  );
 
   if (!product || !product.customizable) {
     return (
