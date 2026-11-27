@@ -61,8 +61,8 @@ export const MEDIA = {
   bespoke: shot("burgundy-robe-front", "A front view of the tonal embroidery on a burgundy robe", "50% 28%"),
   handoff: trousers,
   shopHero: trousers,
-  aboutHero: { src: "/images/brand/hero-bespoke-fitting-warm-light.jpg", alt: "A tailor measuring a client in an ivory kaftan in the momen. atelier", pos: "60% 30%" },
-  contactHero: { src: "/images/brand/atelier-wide-negative-space.jpg", alt: "The momen. atelier in warm afternoon light, with tailors at work", pos: "50% 45%" },
+  aboutHero: { src: "/images/brand/atelier-sewing-burgundy-kaftan.jpg", alt: "A tailor stitching a burgundy kaftan at a sewing machine in the momen. atelier", pos: "50% 15%" },
+  contactHero: { src: "/images/brand/atelier-measuring-client.jpg", alt: "A tailor measuring a client's chest in the momen. atelier", pos: "50% 16%" },
   aboutFounder: { src: "/images/brand/founder-portrait-laughing-amber.jpg", alt: "Motunrayo Odusina, founder of momen., laughing in a violet and blue printed top", pos: "50% 30%" },
   aboutFounderDetails: [
     { src: "/images/brand/founder-portrait-laughing-studio.jpg", alt: "Motunrayo Odusina laughing in a black and magenta printed peplum dress", pos: "55% 30%" },
