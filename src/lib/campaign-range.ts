@@ -45,17 +45,17 @@ const LOOKS = "Your choice of fabric";
 
 export const campaignRange: readonly CampaignStyle[] = [
   {
-    slug: "ankara-pants", name: "Ankara Pants", garment: "trouser", readyToWear: true, bespoke: false, readyPrice: 25000,
+    slug: "ankara-pants", name: "Ankara Pants", garment: "trouser", readyToWear: true, bespoke: false, readyPrice: 20000,
     description: "Geometric Ankara prints with contrasting cuffs and side panels. Explore three different treatments in the campaign gallery.",
     colours: [
+      { name: "Black and burgundy", hex: "#50202c", photos: ["black-geometric-trousers-side", "black-geometric-trousers-front", "black-geometric-trousers-angle", "black-geometric-trousers-side-detail", ...ankaraGroupShots] },
       { name: "Cobalt and stripe", hex: "#25388b", photos: ["cobalt-striped-cuff-trousers-front", "cobalt-striped-cuff-trousers-side", "cobalt-striped-cuff-trousers-styled", "cobalt-striped-cuff-trousers-detail", ...ankaraGroupShots] },
       { name: "Cobalt and tan", hex: "#bca17b", photos: ["cobalt-tan-cuff-trousers-side", "cobalt-tan-cuff-trousers-motion", "cobalt-tan-cuff-trousers-styled", "cobalt-tan-cuff-trousers-back", ...ankaraGroupShots] },
-      { name: "Black and burgundy", hex: "#50202c", photos: ["black-geometric-trousers-front", "black-geometric-trousers-side", "black-geometric-trousers-angle", "black-geometric-trousers-side-detail", ...ankaraGroupShots] },
       illustrated("Kente cargo", "#b5651d", "ankara-cargo-kente"),
     ],
   },
   {
-    slug: "aso-oke-patchwork-pants", name: "Aso-oke Patchwork Pants", garment: "trouser", readyToWear: true, bespoke: false, readyPrice: 35000,
+    slug: "aso-oke-patchwork-pants", name: "Aso-oke Patchwork Pants", garment: "trouser", readyToWear: true, bespoke: false, readyPrice: 30000,
     description: "Colourful patches of woven aso-oke come together in a single pair of trousers. See how the panels change from front to back.",
     colours: [{ name: "Multicolour", hex: "#ab553c", photos: ["patchwork-trousers-full-length", "patchwork-trousers-detail", "patchwork-trousers-back", "patchwork-trousers-studio", "patchwork-trousers-profile", "patchwork-trousers-studio-light"] }],
   },
@@ -64,9 +64,25 @@ export const campaignRange: readonly CampaignStyle[] = [
     description: "The full three-piece agbada: a wide, flowing outer robe over a fitted inner top and trousers, with embroidery at the neck. Made to your measurements in your choice of fabric.",
     colours: [
       illustrated(LOOKS, "#6e1f2c",
-        "agbada-burgundy-studio", "agbada-emerald-beige", "agbada-ivory-gold", "agbada-navy",
-        "agbada-onyx", "agbada-pearl", "agbada-white-tonal"),
+        "agbada-white-tonal", "agbada-burgundy-studio", "agbada-emerald-beige", "agbada-ivory-gold", "agbada-navy",
+        "agbada-onyx", "agbada-pearl", "agbada-navy-knot", "agbada-navy-knot-alt",
+        "agbada-ivory-jacquard", "agbada-cocoa-jacquard", "agbada-onyx-bronze-stripe"),
     ],
+  },
+  {
+    slug: "isiagu", name: "Isiagu", garment: "set", readyToWear: false, bespoke: true,
+    description: "A velvet isiagu top with the traditional lion-head motif and gold trim, worn with tailored trousers. Shown in black and in burgundy, styled with a red cap and coral beads. Made to your measurements.",
+    colours: [illustrated(LOOKS, "#2a1416", "isiagu-black-velvet", "isiagu-burgundy-velvet")],
+  },
+  {
+    slug: "etibo-wrapper", name: "Etibo & Wrapper", garment: "set", readyToWear: false, bespoke: true,
+    description: "A long, collarless etibo shirt worn over a tied wrapper. Shown in sky blue with a navy and gold wrapper, and in white with a burgundy and gold wrapper. Made to your measurements in your choice of fabric.",
+    colours: [illustrated(LOOKS, "#8fa8d8", "etibo-sky-blue-wrapper", "etibo-white-wrapper")],
+  },
+  {
+    slug: "edo-top-wrapper", name: "Edo Top & Wrapper", garment: "set", readyToWear: false, bespoke: true,
+    description: "A wide-sleeved jacquard top with an embroidered front panel, worn over a patterned wrapper. Shown in red with a black and red wrapper, styled with a beaded cap and coral beads. Made to your measurements in your choice of fabric.",
+    colours: [illustrated(LOOKS, "#8e1c1c", "edo-royal-red-wrapper")],
   },
   {
     slug: "kaftan", name: "Kaftan", garment: "set", readyToWear: false, bespoke: true, bespokeStartingPrice: 80000,
@@ -132,7 +148,7 @@ export const campaignRange: readonly CampaignStyle[] = [
   {
     slug: "linen-tee-aso-oke", name: "Linen Tee with Aso-oke Detailing", garment: "top", readyToWear: true, bespoke: false, readyPrice: 25000,
     description: "An ivory linen tee with diagonal burgundy and grey aso-oke panels across the front.",
-    colours: [{ name: "Ivory and burgundy", hex: "#7e354c", photos: ["ivory-woven-panel-shirt-front", "ivory-woven-panel-shirt-detail", "ivory-woven-panel-shirt-side"] }],
+    colours: [{ name: "Ivory and burgundy", hex: "#7e354c", photos: ["ivory-woven-panel-shirt-detail", "ivory-woven-panel-shirt-front", "ivory-woven-panel-shirt-side"] }],
   },
   {
     slug: "fila", name: "Fila", garment: "accessory", readyToWear: true, bespoke: false, readyPrice: 10000,
