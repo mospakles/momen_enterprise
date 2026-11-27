@@ -44,14 +44,21 @@ export default function QuoteRequestForm({
   const [errors, setErrors] = useState<Partial<Record<keyof Contact, string>>>({});
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const byEmail = contact.preferredContact === "email";
+  // Guests always give an email for their reference; signed-in customers only
+  // when they want the quote emailed (prefilled with their account email).
+  const showEmail = !currentUser || byEmail;
 
   const set = <K extends keyof Contact>(key: K) => (value: Contact[K]) => setContact((c) => ({ ...c, [key]: value }));
 
   function problems() {
     const found: Partial<Record<keyof Contact, string>> = {};
     if (!contact.fullName.trim()) found.fullName = "Enter your name.";
-    if (!currentUser && !/^\S+@\S+\.\S+$/.test(contact.email.trim())) found.email = "Enter a valid email address.";
-    if (contact.phone.replace(/\D/g, "").length < 7) found.phone = "Enter a phone number we can reach you on.";
+    if (showEmail && !/^\S+@\S+\.\S+$/.test(contact.email.trim())) found.email = "Enter a valid email address.";
+    const digits = contact.phone.replace(/\D/g, "").length;
+    if (byEmail ? digits > 0 && digits < 7 : digits < 7) {
+      found.phone = contact.preferredContact === "whatsapp" ? "Enter your WhatsApp number." : "Enter a phone number we can reach you on.";
+    }
     if (!contact.country.trim()) found.country = "Enter your country.";
     if (!contact.state.trim()) found.state = "Enter your state.";
     if (!contact.city.trim()) found.city = "Enter your city.";
@@ -74,7 +81,8 @@ export default function QuoteRequestForm({
           item: line(),
           contact: {
             fullName: contact.fullName.trim(),
-            phone: contact.phone.trim(),
+            phone: contact.phone.trim() || undefined,
+            email: byEmail ? contact.email.trim() : undefined,
             preferredContact: contact.preferredContact,
             country: contact.country.trim(),
             state: contact.state.trim(),
@@ -118,9 +126,22 @@ export default function QuoteRequestForm({
 
       <div className="mt-5 grid gap-5 sm:grid-cols-2">
         <Field id="fullName" label="Full name" value={contact.fullName} error={errors.fullName} autoComplete="name" onChange={set("fullName")} />
+        {showEmail && (
+          <Field
+            id="email"
+            label="Email"
+            type="email"
+            inputMode="email"
+            value={contact.email}
+            error={errors.email}
+            autoComplete="email"
+            onChange={set("email")}
+            hint={byEmail ? "We send your quote and reference number here." : "We send your reference number here."}
+          />
+        )}
         <Field
           id="phone"
-          label={contact.preferredContact === "whatsapp" ? "WhatsApp number" : "Phone"}
+          label={contact.preferredContact === "whatsapp" ? "WhatsApp number" : byEmail ? "Phone (optional)" : "Phone"}
           type="tel"
           inputMode="tel"
           value={contact.phone}
@@ -128,9 +149,6 @@ export default function QuoteRequestForm({
           autoComplete="tel"
           onChange={set("phone")}
         />
-        {!currentUser && (
-          <Field id="email" label="Email" type="email" inputMode="email" value={contact.email} error={errors.email} autoComplete="email" onChange={set("email")} hint="We send your reference number here." />
-        )}
         <Field id="country" label="Country" value={contact.country} error={errors.country} autoComplete="country-name" onChange={set("country")} />
         <Field id="state" label="State" value={contact.state} error={errors.state} autoComplete="address-level1" onChange={set("state")} />
         <Field id="city" label="City" value={contact.city} error={errors.city} autoComplete="address-level2" onChange={set("city")} />

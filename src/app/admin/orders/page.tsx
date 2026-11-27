@@ -307,7 +307,7 @@ function OrderDrawer({
                 <p className="text-ink/80">
                   Nothing has been charged. Review the design, then send the invoice by{" "}
                   <span className="font-medium">{contactChannelLabel(order.preferredContact)}</span>
-                  {order.preferredContact === "email" ? ` to ${order.customerEmail}` : ` on ${order.address.phone}`}.
+                  {order.preferredContact === "email" ? ` to ${order.address.email || order.customerEmail}` : ` on ${order.address.phone}`}.
                 </p>
               </div>
             )}
@@ -315,7 +315,10 @@ function OrderDrawer({
               <p className="eyebrow mb-2">Customer</p>
               <p className="text-sm">{order.address.fullName}</p>
               <p className="text-sm text-ink/60">{order.customerEmail}</p>
-              <p className="text-sm text-ink/60">{order.address.phone}</p>
+              {order.address.email && order.address.email !== order.customerEmail && (
+                <p className="text-sm text-ink/60">Quote to {order.address.email}</p>
+              )}
+              {order.address.phone && <p className="text-sm text-ink/60">{order.address.phone}</p>}
               <p className="mt-2 text-sm text-ink/60">
                 {[order.address.address, order.address.apartment, order.address.city, order.address.state, order.address.country].filter(Boolean).join(", ")}{" "}
                 {order.address.postalCode}

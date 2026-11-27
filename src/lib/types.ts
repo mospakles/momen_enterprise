@@ -398,5 +398,7 @@ export interface Address {
   apartment?: string;
   postalCode: string;
   phone: string;
+  /** Quote requests only: where to email the quote, when it differs from the order email. */
+  email?: string;
 }
 
