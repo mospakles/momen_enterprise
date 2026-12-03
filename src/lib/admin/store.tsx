@@ -139,6 +139,14 @@ interface AdminStoreValue {
   refunds: Refund[];
   requestRefund: (r: Omit<Refund, "id" | "status" | "requestedAt">) => void;
   updateRefundStatus: (id: string, status: Refund["status"], by: string) => void;
+  /** Sends an approved refund to the payment provider. Resolves once the
+   * provider has answered; rejects with the API's message otherwise (the
+   * refund list is refreshed either way, since a failure can still change
+   * the refund's status or notes). */
+  processRefund: (id: string) => Promise<void>;
+  /** Records what the provider dashboard shows for a refund stuck in
+   * `processing` because the provider's answer was lost. */
+  resolveRefund: (id: string, input: { outcome: "sent" | "not_sent"; note: string; providerRefundRef?: string }) => Promise<void>;
 
   // Promotions
   coupons: Coupon[];
@@ -688,6 +696,24 @@ export function AdminStoreProvider({ children }: { children: React.ReactNode }) 
     void apiRequest<Record<string, unknown>>(path, { method, body: status === "rejected" ? { reason: "Rejected by administrator" } : {} })
       .then((saved) => setRefunds((prev) => prev.map((r) => r.id === id ? { ...r, ...saved, amount: numberValue(saved.amount), processedBy: String(saved.processedByName ?? by) } as Refund : r))).catch(mutationFailed);
   }, [setRefunds]);
+  const reloadRefunds = useCallback(async () => {
+    const loaded = await apiRequest<Record<string, unknown>[]>("/admin/refunds").catch(() => undefined);
+    if (loaded) setRefunds(loaded.map((item) => ({ ...item, amount: numberValue(item.amount), requestedAt: item.requestedAt, requestedBy: item.requestedByName, processedBy: item.processedByName })) as Refund[]);
+  }, [setRefunds]);
+  const processRefund = useCallback(async (id: string) => {
+    try {
+      await apiRequest(`/admin/refunds/${id}/process`, { method: "POST", body: {} });
+    } finally {
+      await reloadRefunds();
+    }
+  }, [reloadRefunds]);
+  const resolveRefund = useCallback(async (id: string, input: { outcome: "sent" | "not_sent"; note: string; providerRefundRef?: string }) => {
+    try {
+      await apiRequest(`/admin/refunds/${id}/resolve`, { method: "PATCH", body: input });
+    } finally {
+      await reloadRefunds();
+    }
+  }, [reloadRefunds]);
 
   const upsertCoupon = useCallback((c: Coupon) => {
     const exists = coupons.some((x) => x.id === c.id);
@@ -832,7 +858,7 @@ export function AdminStoreProvider({ children }: { children: React.ReactNode }) 
       productionTimelineRules, setProductionTimelineRules,
       deliveryZones, upsertDeliveryZone, deleteDeliveryZone,
       paymentProviders, setPaymentProviders,
-      refunds, requestRefund, updateRefundStatus,
+      refunds, requestRefund, updateRefundStatus, processRefund, resolveRefund,
       coupons, upsertCoupon, deleteCoupon,
       giftCards, upsertGiftCard,
       reviews, setReviews, updateReviewStatus, toggleReviewFeatured, respondToReview, deleteReview,
@@ -861,7 +887,7 @@ export function AdminStoreProvider({ children }: { children: React.ReactNode }) 
       adminUsers, upsertAdminUser, deleteAdminUser, roles, upsertRole,
       auditLogs, logAudit, productionStaff, setProductionStaff, productionTimelineRules, setProductionTimelineRules,
       deliveryZones, upsertDeliveryZone, deleteDeliveryZone,
-      paymentProviders, setPaymentProviders, refunds, requestRefund, updateRefundStatus,
+      paymentProviders, setPaymentProviders, refunds, requestRefund, updateRefundStatus, processRefund, resolveRefund,
       coupons, upsertCoupon, deleteCoupon, giftCards, upsertGiftCard,
       reviews, setReviews, updateReviewStatus, toggleReviewFeatured, respondToReview, deleteReview,
       notificationTriggers, setNotificationTriggers, notificationLog,

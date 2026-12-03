@@ -7,14 +7,15 @@ import { useAudit } from "@/lib/admin/use-audit";
 import { useOrders } from "@/lib/orders-context";
 import { formatDate, formatNaira } from "@/lib/format";
 import type { Refund, RefundStatus } from "@/lib/admin/types";
-import { PageHeader, Card, StatCard, StatusPill, Drawer, ConfirmDialog } from "@/components/admin/ui/primitives";
+import { PageHeader, Card, StatCard, StatusPill, Drawer, ConfirmDialog, Modal } from "@/components/admin/ui/primitives";
+import { toast } from "@/lib/toast";
 import { DataTable, Column } from "@/components/admin/ui/DataTable";
 import { FilterBar, SearchInput, FilterSelect } from "@/components/admin/ui/FilterBar";
 import { Field, NumberField, SelectField, TextareaField } from "@/components/admin/ui/form";
 import { Button } from "@/components/ui/Button";
 
 export default function AdminRefundsPage() {
-  const { refunds, requestRefund, updateRefundStatus } = useAdminStore();
+  const { refunds, requestRefund, updateRefundStatus, processRefund, resolveRefund } = useAdminStore();
   const { orders } = useOrders();
   const { currentUser, can } = useAdminAuth();
   const audit = useAudit();
@@ -24,6 +25,10 @@ export default function AdminRefundsPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
   const [confirmReject, setConfirmReject] = useState<string | null>(null);
+  const [confirmProcess, setConfirmProcess] = useState<string | null>(null);
+  const [sending, setSending] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [resolving, setResolving] = useState<{ refund: Refund; outcome: "sent" | "not_sent" } | null>(null);
 
   const orderFor = useCallback((refund: Refund) => orders.find((o) => o.id === refund.orderId), [orders]);
 
@@ -41,21 +46,36 @@ export default function AdminRefundsPage() {
     () => ({
       requested: refunds.filter((r) => r.status === "requested").length,
       approved: refunds.filter((r) => r.status === "approved").length,
+      processing: refunds.filter((r) => r.status === "processing").length,
       processed: refunds.filter((r) => r.status === "processed"),
       rejected: refunds.filter((r) => r.status === "rejected").length,
     }),
     [refunds]
   );
 
-  function process(refund: Refund, next: RefundStatus) {
+  function decide(refund: Refund, next: "approved" | "rejected") {
     updateRefundStatus(refund.id, next, currentUser?.name ?? "Admin");
     audit("refund.status_updated", "refunds", `${next[0].toUpperCase()}${next.slice(1)} refund for ${refund.orderId}.`, { resourceId: refund.id });
-    // The refund endpoint is the canonical payment/order transition. Keeping
-    // the UI read-only here avoids fabricating a refund state before the
-    // provider-facing workflow has completed.
+  }
+
+  // Sending money waits for the provider's answer: the button stays busy
+  // until then, and the API refuses a second send of the same refund.
+  async function send(refund: Refund) {
+    setActionError(null);
+    setSending(refund.id);
+    try {
+      await processRefund(refund.id);
+      audit("refund.status_updated", "refunds", `Processed refund for ${refund.orderId}.`, { resourceId: refund.id });
+      toast("Refund sent", { description: `${formatNaira(refund.amount)} is on its way back to the customer.`, variant: "success" });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "The refund could not be sent. Please try again.");
+    } finally {
+      setSending(null);
+    }
   }
 
   const open = refunds.find((r) => r.id === openId);
+  const toConfirm = refunds.find((r) => r.id === confirmProcess);
   const openOrder = open ? orderFor(open) : undefined;
 
   const columns: Column<Refund>[] = [
@@ -79,20 +99,20 @@ export default function AdminRefundsPage() {
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Awaiting Review" value={kpis.requested} />
-        <StatCard label="Approved" value={kpis.approved} />
+        <StatCard label="Approved" value={kpis.processing ? `${kpis.approved} · ${kpis.processing} to check` : kpis.approved} />
         <StatCard label="Processed" value={`${kpis.processed.length} · ${formatNaira(kpis.processed.reduce((s, r) => s + r.amount, 0))}`} />
         <StatCard label="Rejected" value={kpis.rejected} />
       </div>
 
       <FilterBar>
         <SearchInput value={search} onChange={setSearch} placeholder="Search order or customer…" />
-        <FilterSelect ariaLabel="Status" value={statusFilter} onChange={setStatusFilter} options={[{ value: "all", label: "All Statuses" }, { value: "requested", label: "Requested" }, { value: "approved", label: "Approved" }, { value: "processed", label: "Processed" }, { value: "rejected", label: "Rejected" }]} />
+        <FilterSelect ariaLabel="Status" value={statusFilter} onChange={setStatusFilter} options={[{ value: "all", label: "All Statuses" }, { value: "requested", label: "Requested" }, { value: "approved", label: "Approved" }, { value: "processing", label: "Processing" }, { value: "processed", label: "Processed" }, { value: "rejected", label: "Rejected" }]} />
       </FilterBar>
 
       <DataTable columns={columns} rows={filtered} getRowId={(r) => r.id} emptyTitle="No refund requests match these filters" pageSize={12} onRowClick={(r) => setOpenId(r.id)} />
 
       {open && (
-        <Drawer open onClose={() => setOpenId(null)} title={open.id}>
+        <Drawer open onClose={() => { setOpenId(null); setActionError(null); }} title={open.id}>
           <div className="mb-4 flex items-center gap-2">
             <StatusPill status={open.status} />
             <span className="text-sm">{open.type === "full" ? "Full refund" : "Partial refund"}</span>
@@ -115,23 +135,65 @@ export default function AdminRefundsPage() {
             {open.internalNotes && (
               <>
                 <p className="eyebrow mb-1.5 mt-3">Internal Notes</p>
-                <p className="text-sm text-ink/70">{open.internalNotes}</p>
+                <p className="whitespace-pre-line text-sm text-ink/70">{open.internalNotes}</p>
               </>
             )}
           </Card>
 
           {can("refunds", "approve") && open.status === "requested" && (
             <div className="mt-4 flex gap-3">
-              <Button onClick={() => process(open, "approved")}>Approve</Button>
+              <Button onClick={() => decide(open, "approved")}>Approve</Button>
               <Button variant="secondary" onClick={() => setConfirmReject(open.id)}>Reject</Button>
             </div>
           )}
           {can("refunds", "refund") && open.status === "approved" && (
             <div className="mt-4">
-              <Button onClick={() => process(open, "processed")}>Process Refund</Button>
+              <Button disabled={sending === open.id} onClick={() => setConfirmProcess(open.id)}>
+                {sending === open.id ? "Sending refund…" : "Process Refund"}
+              </Button>
             </div>
           )}
+          {can("refunds", "refund") && open.status === "processing" && (
+            <Card className="mt-4">
+              <p className="eyebrow mb-1.5">Check before doing anything else</p>
+              <p className="text-sm text-ink/70">
+                This refund was sent to the payment provider, but we didn&apos;t get an answer back. Look it up in the provider&apos;s dashboard, then record what you find. It can&apos;t be sent again until you do.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <Button onClick={() => setResolving({ refund: open, outcome: "sent" })}>It went through</Button>
+                <Button variant="secondary" onClick={() => setResolving({ refund: open, outcome: "not_sent" })}>It didn&apos;t go through</Button>
+              </div>
+            </Card>
+          )}
+          {actionError && (
+            <p role="alert" className="mt-3 text-sm text-error">{actionError}</p>
+          )}
         </Drawer>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(toConfirm)}
+        onClose={() => setConfirmProcess(null)}
+        onConfirm={() => {
+          if (toConfirm) void send(toConfirm);
+        }}
+        title={toConfirm ? `Send ${formatNaira(toConfirm.amount)} back to the customer?` : "Send this refund?"}
+        description="The money goes back through the payment provider straight away. This can't be undone."
+        confirmLabel="Send Refund"
+      />
+
+      {resolving && (
+        <ResolveRefundModal
+          refund={resolving.refund}
+          outcome={resolving.outcome}
+          onCancel={() => setResolving(null)}
+          onSubmit={async (note, providerRefundRef) => {
+            await resolveRefund(resolving.refund.id, { outcome: resolving.outcome, note, providerRefundRef });
+            setResolving(null);
+            setActionError(null);
+            toast(resolving.outcome === "sent" ? "Refund marked as sent" : "Refund is back to approved", { variant: "success" });
+          }}
+        />
       )}
 
       {requesting && (
@@ -151,7 +213,7 @@ export default function AdminRefundsPage() {
         onClose={() => setConfirmReject(null)}
         onConfirm={() => {
           const r = refunds.find((x) => x.id === confirmReject);
-          if (r) process(r, "rejected");
+          if (r) decide(r, "rejected");
         }}
         title="Reject this refund request?"
         confirmLabel="Reject Refund"
@@ -196,6 +258,57 @@ function RequestRefundModal({
         </div>
       </div>
     </div>
+  );
+}
+
+function ResolveRefundModal({
+  refund,
+  outcome,
+  onCancel,
+  onSubmit,
+}: {
+  refund: Refund;
+  outcome: "sent" | "not_sent";
+  onCancel: () => void;
+  onSubmit: (note: string, providerRefundRef?: string) => Promise<void>;
+}) {
+  const [note, setNote] = useState("");
+  const [ref, setRef] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const sent = outcome === "sent";
+
+  return (
+    <Modal open onClose={saving ? () => undefined : onCancel} title={sent ? "Record the refund as sent" : "Record the refund as not sent"} size="sm">
+      <p className="text-sm text-ink/60">
+        {sent
+          ? `The provider shows ${formatNaira(refund.amount)} was refunded on order ${refund.orderId}. The order will be marked refunded.`
+          : `The provider shows no refund for order ${refund.orderId}. The refund goes back to approved so it can be sent again.`}
+      </p>
+      <div className="mt-4 space-y-4">
+        <TextareaField label="What the provider dashboard shows" value={note} onChange={setNote} rows={2} />
+        {sent && <Field label="Provider refund ID (optional)" value={ref} onChange={setRef} />}
+      </div>
+      {error && <p role="alert" className="mt-3 text-sm text-error">{error}</p>}
+      <div className="mt-6 flex gap-3">
+        <Button
+          disabled={saving || note.trim().length < 3}
+          onClick={async () => {
+            setSaving(true);
+            setError(null);
+            try {
+              await onSubmit(note.trim(), ref.trim() || undefined);
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "That didn't save. Please try again.");
+              setSaving(false);
+            }
+          }}
+        >
+          {saving ? "Saving…" : "Save"}
+        </Button>
+        <Button variant="secondary" disabled={saving} onClick={onCancel}>Cancel</Button>
+      </div>
+    </Modal>
   );
 }
 

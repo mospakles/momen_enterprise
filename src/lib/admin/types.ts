@@ -103,7 +103,9 @@ export interface PaymentProviderConfig {
   webhookConfigured: boolean;
 }
 
-export type RefundStatus = "requested" | "approved" | "rejected" | "processed";
+/** `processing`: claimed and sent to the provider; if the provider's answer
+ * was lost it stays here until an admin resolves it by hand. */
+export type RefundStatus = "requested" | "approved" | "processing" | "rejected" | "processed";
 
 export interface Refund {
   id: string;
