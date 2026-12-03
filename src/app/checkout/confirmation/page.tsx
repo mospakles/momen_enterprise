@@ -17,6 +17,9 @@ import { EASE_HOUSE } from "@/lib/motion/ease";
 import { SplitText } from "@/lib/motion/SplitText";
 import { placeholderFor } from "@/lib/brand-images";
 import BankTransferDetails from "@/components/payment/BankTransferDetails";
+import { useCart } from "@/lib/cart-context";
+import { useCheckoutPrefs } from "@/lib/checkout-prefs";
+import { forgetCheckout, readPayingBag } from "@/lib/paying-bag";
 
 function ConfirmationContent() {
   const params = useSearchParams();
@@ -35,6 +38,19 @@ function ConfirmationContent() {
       .then(addOrder)
       .catch(() => undefined);
   }, [addOrder, isReady, order, orderId]);
+
+  // The bag was kept while the shopper paid; empty the lines this order paid
+  // for now that it's confirmed. Lines added since (another tab) stay.
+  const { removeItem, isReady: cartReady } = useCart();
+  const { clear: clearPrefs } = useCheckoutPrefs();
+  useEffect(() => {
+    if (!cartReady || order?.paymentStatus !== "paid") return;
+    const paying = readPayingBag();
+    if (paying.orderId !== order.id) return;
+    paying.itemIds.forEach(removeItem);
+    clearPrefs();
+    forgetCheckout();
+  }, [cartReady, clearPrefs, order?.id, order?.paymentStatus, removeItem]);
 
   useEffect(() => {
     if (!order || tracked.current) return;

@@ -16,10 +16,11 @@ import { useOrders } from "@/lib/orders-context";
 import { useDeliverySettings } from "@/lib/delivery";
 import { useCustomerAuth } from "@/lib/customer-auth-context";
 import { useCheckoutPrefs } from "@/lib/checkout-prefs";
+import { CHECKOUT_FORM_KEY, PAYMENT_RETRY_KEY, rememberPayingBag } from "@/lib/paying-bag";
 import { WELCOME_CODE, WELCOME_PERCENT, welcomeSaving } from "@/lib/welcome-offer";
 import { formatNaira, addBusinessDays, formatDateRange } from "@/lib/format";
 import { Address, Order, ProductionSpeed } from "@/lib/types";
-import { apiRequest } from "@/lib/api";
+import { ApiError, apiRequest } from "@/lib/api";
 import { itemFromProduct, track } from "@/lib/analytics";
 import { EASE_HOUSE } from "@/lib/motion/ease";
 import { toast } from "@/lib/toast";
@@ -28,8 +29,7 @@ import MeasurementStatus, { measureHref } from "@/components/shop/MeasurementSta
 import BankTransferDetails from "@/components/payment/BankTransferDetails";
 
 const STEPS = ["Contact", "Delivery", "Payment", "Review"] as const;
-const FORM_KEY = "momen.checkout.form";
-const PAYMENT_RETRY_KEY = "momen.checkout.payment-retry";
+const FORM_KEY = CHECKOUT_FORM_KEY;
 
 /** Just the fields the order API accepts. Saved addresses arrive with id,
  * customerId, isDefault and timestamps, which the API rejects. */
@@ -118,6 +118,17 @@ export default function CheckoutPage() {
   const [confirmError, setConfirmError] = useState(false);
   const [placing, setPlacing] = useState(false);
   const placeOrderLock = useRef(false);
+  // Pressing Back on the payment page can restore this page from the
+  // browser's cache mid-"Placing…"; unlock it so the shopper can pay again.
+  useEffect(() => {
+    const onShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      placeOrderLock.current = false;
+      setPlacing(false);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
   const [placeError, setPlaceError] = useState<string | null>(null);
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number } | null>(null);
@@ -301,12 +312,11 @@ export default function CheckoutPage() {
         method: "POST",
         body: { orderId, customerEmail: currentUser ? undefined : contact.email, provider: providers.includes(provider) ? provider : undefined },
       });
-      sessionStorage.removeItem(PAYMENT_RETRY_KEY);
-      // Empty the bag (including the signed-in copy on the server) before
-      // leaving, so it doesn't reappear after payment.
-      await clearCart();
-      clearPrefs();
-      sessionStorage.removeItem(FORM_KEY);
+      // Keep the bag, the form and the retry key: if the payment is
+      // cancelled or declined, the shopper comes back to everything as it
+      // was, and "Place order" reuses this order. The confirmation page
+      // empties these lines once the order is paid.
+      rememberPayingBag(orderId, items.map((item) => item.id));
       window.location.assign(initialized.authorizationUrl);
     };
 
@@ -317,8 +327,20 @@ export default function CheckoutPage() {
           retry = JSON.parse(sessionStorage.getItem(PAYMENT_RETRY_KEY) ?? "{}");
         } catch {}
         if (retry.orderId && retry.signature === signature) {
-          await startPayment(retry.orderId);
-          return;
+          try {
+            await startPayment(retry.orderId);
+            return;
+          } catch (error) {
+            if (!(error instanceof ApiError && (error.status === 400 || error.status === 404))) throw error;
+            // The earlier attempt was paid after all (confirmed late):
+            // show that order rather than taking payment twice.
+            if (/already paid/i.test(error.message)) {
+              router.push(`/checkout/confirmation?order=${encodeURIComponent(retry.orderId)}`);
+              return;
+            }
+            // Otherwise it can no longer be paid (cancelled while unpaid);
+            // place a fresh order below.
+          }
         }
         sessionStorage.removeItem(PAYMENT_RETRY_KEY);
       }
