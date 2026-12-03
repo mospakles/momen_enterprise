@@ -64,9 +64,11 @@ export default function AdminRefundsPage() {
     setActionError(null);
     setSending(refund.id);
     try {
-      await processRefund(refund.id);
+      const { manual } = await processRefund(refund.id);
       audit("refund.status_updated", "refunds", `Processed refund for ${refund.orderId}.`, { resourceId: refund.id });
-      toast("Refund sent", { description: `${formatNaira(refund.amount)} is on its way back to the customer.`, variant: "success" });
+      if (manual)
+        toast("Send it from the bank", { description: `${refund.orderId} was paid by bank transfer. Transfer ${formatNaira(refund.amount)} back to the customer, then mark the refund as sent.` });
+      else toast("Refund sent", { description: `${formatNaira(refund.amount)} is on its way back to the customer.`, variant: "success" });
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "The refund could not be sent. Please try again.");
     } finally {
@@ -75,6 +77,7 @@ export default function AdminRefundsPage() {
   }
 
   const open = refunds.find((r) => r.id === openId);
+  const paidByTransfer = (r: Refund) => orderFor(r)?.paymentProvider === "bank_transfer";
   const toConfirm = refunds.find((r) => r.id === confirmProcess);
   const openOrder = open ? orderFor(open) : undefined;
 
@@ -155,10 +158,21 @@ export default function AdminRefundsPage() {
           )}
           {can("refunds", "refund") && open.status === "processing" && (
             <Card className="mt-4">
-              <p className="eyebrow mb-1.5">Check before doing anything else</p>
-              <p className="text-sm text-ink/70">
-                This refund was sent to the payment provider, but we didn&apos;t get an answer back. Look it up in the provider&apos;s dashboard, then record what you find. It can&apos;t be sent again until you do.
-              </p>
+              {paidByTransfer(open) ? (
+                <>
+                  <p className="eyebrow mb-1.5">Send this refund from the bank</p>
+                  <p className="text-sm text-ink/70">
+                    This order was paid by bank transfer, so the refund can&apos;t go back automatically. Transfer {formatNaira(open.amount)} to the customer from the business account, then record it here with the transfer reference.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="eyebrow mb-1.5">Check before doing anything else</p>
+                  <p className="text-sm text-ink/70">
+                    This refund was sent to the payment provider, but we didn&apos;t get an answer back. Look it up in the provider&apos;s dashboard, then record what you find. It can&apos;t be sent again until you do.
+                  </p>
+                </>
+              )}
               <div className="mt-4 flex flex-wrap gap-3">
                 <Button onClick={() => setResolving({ refund: open, outcome: "sent" })}>It went through</Button>
                 <Button variant="secondary" onClick={() => setResolving({ refund: open, outcome: "not_sent" })}>It didn&apos;t go through</Button>
@@ -178,7 +192,11 @@ export default function AdminRefundsPage() {
           if (toConfirm) void send(toConfirm);
         }}
         title={toConfirm ? `Send ${formatNaira(toConfirm.amount)} back to the customer?` : "Send this refund?"}
-        description="The money goes back through the payment provider straight away. This can't be undone."
+        description={
+          toConfirm && paidByTransfer(toConfirm)
+            ? "This order was paid by bank transfer. You'll send the money from the bank yourself, then mark the refund as sent."
+            : "The money goes back through the payment provider straight away. This can't be undone."
+        }
         confirmLabel="Send Refund"
       />
 

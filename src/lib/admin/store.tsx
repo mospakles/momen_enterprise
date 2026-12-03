@@ -143,7 +143,8 @@ interface AdminStoreValue {
    * provider has answered; rejects with the API's message otherwise (the
    * refund list is refreshed either way, since a failure can still change
    * the refund's status or notes). */
-  processRefund: (id: string) => Promise<void>;
+  /** `manual`: paid by bank transfer, so the refund must be sent from the bank, then marked as sent. */
+  processRefund: (id: string) => Promise<{ manual: boolean }>;
   /** Records what the provider dashboard shows for a refund stuck in
    * `processing` because the provider's answer was lost. */
   resolveRefund: (id: string, input: { outcome: "sent" | "not_sent"; note: string; providerRefundRef?: string }) => Promise<void>;
@@ -702,7 +703,10 @@ export function AdminStoreProvider({ children }: { children: React.ReactNode }) 
   }, [setRefunds]);
   const processRefund = useCallback(async (id: string) => {
     try {
-      await apiRequest(`/admin/refunds/${id}/process`, { method: "POST", body: {} });
+      const result = await apiRequest<{ status?: string }>(`/admin/refunds/${id}/process`, { method: "POST", body: {} });
+      // A bank-transfer order has no provider to send through: the API holds
+      // the refund in processing for the team to send from the bank.
+      return { manual: result?.status === "processing" };
     } finally {
       await reloadRefunds();
     }

@@ -3,17 +3,19 @@
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
-import { useOrders, ORDER_STAGES } from "@/lib/orders-context";
+import { useOrders, ORDER_STAGES, type RecordedPayment } from "@/lib/orders-context";
 import { orderType, OrderTypeLabel } from "@/lib/order-stages";
 import { useAdminStore } from "@/lib/admin/store";
 import { useAdminAuth } from "@/lib/admin/auth-context";
 import { useAudit } from "@/lib/admin/use-audit";
 import { formatDate, formatNaira } from "@/lib/format";
 import type { CustomizationApprovalStatus, Fabric, Order, OrderStatus } from "@/lib/types";
-import { PageHeader, Card, StatusPill, Drawer, ConfirmDialog, Tabs, Badge, BulkToolbar } from "@/components/admin/ui/primitives";
+import { PageHeader, Card, StatusPill, Drawer, ConfirmDialog, Tabs, Badge, BulkToolbar, Modal } from "@/components/admin/ui/primitives";
 import { DataTable, Column, exportCsv } from "@/components/admin/ui/DataTable";
 import { FilterBar, SearchInput, FilterSelect, DateRangeFilter, DateRangeKey, rangeFromPreset } from "@/components/admin/ui/FilterBar";
-import { TextareaField } from "@/components/admin/ui/form";
+import { Field, NumberField, TextareaField } from "@/components/admin/ui/form";
+import { Button } from "@/components/ui/Button";
+import { toast } from "@/lib/toast";
 import { inRange } from "@/lib/admin/analytics";
 import { isMadeToMeasure } from "@/lib/product-utils";
 import { fieldGuide, resolveMeasurementPlan } from "@/lib/measurement-guide";
@@ -61,7 +63,7 @@ export default function AdminOrdersPage() {
 }
 
 function OrdersContent() {
-  const { orders, isReady, updateOrderStatus, addInternalNote, addCustomerNote, cancelOrder, duplicateOrder, updateCustomizationStatus } = useOrders();
+  const { orders, isReady, updateOrderStatus, addInternalNote, addCustomerNote, cancelOrder, duplicateOrder, updateCustomizationStatus, recordPayment } = useOrders();
   const { productionStaff, fabrics } = useAdminStore();
   const { currentUser, can } = useAdminAuth();
   const audit = useAudit();
@@ -200,6 +202,7 @@ function OrdersContent() {
             audit("order.duplicated", "orders", `Duplicated ${openOrder.id} as ${id}.`, { resourceId: openOrder.id });
           }}
           onCancel={() => setConfirmCancel(openOrder.id)}
+          onRecordPayment={can("payments", "edit") ? (payment) => recordPayment(openOrder.id, payment) : undefined}
           canEdit={can("orders", "edit")}
         />
       )}
@@ -233,6 +236,7 @@ function OrderDrawer({
   onDuplicate,
   onCancel,
   onUpdateCustomizationStatus,
+  onRecordPayment,
   canEdit,
 }: {
   order: Order;
@@ -245,6 +249,8 @@ function OrderDrawer({
   onDuplicate: () => void;
   onCancel: () => void;
   onUpdateCustomizationStatus: (status: CustomizationApprovalStatus, note?: string) => void;
+  /** Present when the admin may record payments. */
+  onRecordPayment?: (payment: RecordedPayment) => Promise<void>;
   canEdit: boolean;
 }) {
   const [tab, setTab] = useState("details");
@@ -253,6 +259,13 @@ function OrderDrawer({
   const [clarificationDraft, setClarificationDraft] = useState("");
   const [showInvoice, setShowInvoice] = useState(false);
   const [showBrief, setShowBrief] = useState(false);
+  const [recording, setRecording] = useState(false);
+  // An unpaid order that's still open can be marked paid by a transfer.
+  const canRecordPayment =
+    Boolean(onRecordPayment) &&
+    (order.paymentStatus === "pending" || order.paymentStatus === "failed") &&
+    !["Cancelled", "Refunded", "Partially Refunded"].includes(order.status ?? "") &&
+    !order.quoteRequested;
   const assignedStaff = staff.find((s) => s.id === order.production?.assignedStaffId);
   const hasCustomOrder = order.items.some((i) => i.customOrder && (i.customOrder.referenceImages?.length || i.customOrder.specialInstructions || i.customOrder.fabricId));
 
@@ -371,6 +384,18 @@ function OrderDrawer({
               <Row label="Method" value={order.paymentMethod === "transfer" ? "Bank Transfer" : "Card"} />
               <Row label="Provider" value={order.paymentProvider ?? "—"} />
               <Row label="Transaction ID" value={order.transactionId ?? "—"} />
+              {canRecordPayment && (
+                <div className="mt-3 border-t border-line pt-3">
+                  <p className="text-xs text-ink/55">
+                    {order.paymentStatus === "failed"
+                      ? "Unpaid, and its stock has been released. If the money has arrived since, record it: the order goes ahead and the stock is taken again."
+                      : "Once the transfer shows in the bank account, record it here. The order moves to Payment Confirmed and the customer is emailed."}
+                  </p>
+                  <button onClick={() => setRecording(true)} className="mt-2 border border-ink px-3 py-1.5 text-xs hover:bg-ink hover:text-ivory">
+                    Record bank transfer
+                  </button>
+                </div>
+              )}
             </Card>
 
             <Card>
@@ -567,8 +592,76 @@ function OrderDrawer({
       </div>
 
       {showInvoice && <InvoiceModal order={order} onClose={() => setShowInvoice(false)} />}
+      {recording && onRecordPayment && (
+        <RecordPaymentModal
+          order={order}
+          onCancel={() => setRecording(false)}
+          onSubmit={async (payment) => {
+            await onRecordPayment(payment);
+            setRecording(false);
+            toast("Payment recorded", { description: `${order.id} is paid and the customer has been emailed.`, variant: "success" });
+          }}
+        />
+      )}
       {showBrief && <ProductionBriefModal order={order} fabrics={fabrics} staff={staff} onClose={() => setShowBrief(false)} />}
     </Drawer>
+  );
+}
+
+function RecordPaymentModal({
+  order,
+  onCancel,
+  onSubmit,
+}: {
+  order: Order;
+  onCancel: () => void;
+  onSubmit: (payment: RecordedPayment) => Promise<void>;
+}) {
+  const [amount, setAmount] = useState(order.total);
+  const [reference, setReference] = useState("");
+  const [receivedOn, setReceivedOn] = useState(() => new Date().toLocaleDateString("en-CA"));
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const short = amount < order.total;
+  const ready = !saving && !short && reference.trim().length >= 3;
+
+  return (
+    <Modal open onClose={saving ? () => undefined : onCancel} title="Record a bank transfer" size="sm">
+      <p className="text-sm text-ink/60">
+        Check the bank account first: the transfer for {formatNaira(order.total)} should show with {order.id} as its reference. This can&rsquo;t be undone from here.
+      </p>
+      <div className="mt-4 space-y-4">
+        <NumberField label="Amount received (₦)" value={amount} onChange={setAmount} min={0} hint={short ? `Less than the order total of ${formatNaira(order.total)}. Record it once the full amount has arrived.` : undefined} />
+        <Field label="Bank reference or session ID" value={reference} onChange={setReference} required hint="As it appears on the bank alert or statement." />
+        <Field label="Date received" type="date" value={receivedOn} onChange={setReceivedOn} />
+        <TextareaField label="Note (optional)" value={note} onChange={setNote} rows={2} />
+      </div>
+      {error && <p role="alert" className="mt-3 text-sm text-error">{error}</p>}
+      <div className="mt-6 flex gap-3">
+        <Button
+          disabled={!ready}
+          onClick={async () => {
+            setSaving(true);
+            setError(null);
+            try {
+              await onSubmit({
+                amount,
+                bankReference: reference.trim(),
+                receivedAt: receivedOn ? new Date(`${receivedOn}T12:00:00`).toISOString() : undefined,
+                note: note.trim() || undefined,
+              });
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "That didn't save. Please try again.");
+              setSaving(false);
+            }
+          }}
+        >
+          {saving ? "Recording…" : `Record ${formatNaira(amount)}`}
+        </Button>
+        <Button variant="secondary" disabled={saving} onClick={onCancel}>Cancel</Button>
+      </div>
+    </Modal>
   );
 }
 

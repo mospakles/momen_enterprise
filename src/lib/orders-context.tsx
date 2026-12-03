@@ -67,6 +67,14 @@ export function usePaymentRetry() {
   return { start, busy, error };
 }
 
+export interface RecordedPayment {
+  amount: number;
+  bankReference: string;
+  /** ISO date the money arrived. */
+  receivedAt?: string;
+  note?: string;
+}
+
 interface OrdersContextValue {
   orders: Order[];
   addOrder: (order: Order) => void;
@@ -81,6 +89,8 @@ interface OrdersContextValue {
   assignProduction: (id: string, staffId: string) => Promise<void>;
   updateProductionInfo: (id: string, patch: Partial<NonNullable<Order["production"]>>) => Promise<void>;
   setPaymentStatus: (id: string, status: Order["paymentStatus"]) => Promise<void>;
+  /** A bank transfer that arrived: marks the order paid on the server. */
+  recordPayment: (id: string, payment: RecordedPayment) => Promise<void>;
   updateCustomizationStatus: (
     id: string,
     status: CustomizationApprovalStatus,
@@ -227,6 +237,15 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
     [mutate],
   );
 
+  // Throws, so the dialog can show what went wrong next to the form.
+  const recordPayment = useCallback(
+    async (id: string, payment: RecordedPayment) => {
+      const saved = await apiRequest<Order>(`/admin/orders/${encodeURIComponent(id)}/record-payment`, { method: "POST", body: payment });
+      replaceOrder(saved);
+    },
+    [replaceOrder],
+  );
+
   const updateCustomizationStatus = useCallback(
     async (id: string, status: CustomizationApprovalStatus, _actor: string, note?: string) => {
       const customerConfirm = status === "confirmed" && !window.location.pathname.startsWith("/admin");
@@ -255,10 +274,11 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
     assignProduction,
     updateProductionInfo,
     setPaymentStatus,
+    recordPayment,
     updateCustomizationStatus,
   }), [
     orders, addOrder, getOrder, refreshOrders, isReady, updateOrderStatus, addInternalNote, addCustomerNote,
-    cancelOrder, duplicateOrder, assignProduction, updateProductionInfo, setPaymentStatus, updateCustomizationStatus,
+    cancelOrder, duplicateOrder, assignProduction, updateProductionInfo, setPaymentStatus, recordPayment, updateCustomizationStatus,
   ]);
 
   return <OrdersContext.Provider value={value}>{children}</OrdersContext.Provider>;
