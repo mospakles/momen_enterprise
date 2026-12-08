@@ -107,8 +107,8 @@ export default function Topbar({ onOpenSearch, onOpenMobileNav }: { onOpenSearch
           </button>
           {userOpen && (
             <div className="absolute right-0 z-30 mt-2 w-48 border border-line bg-ivory shadow-lg">
-              <Link href="/admin/settings" onClick={() => setUserOpen(false)} className="block px-3.5 py-2.5 text-sm hover:bg-ivory-deep/40">
-                Account settings
+              <Link href="/admin/account" onClick={() => setUserOpen(false)} className="block px-3.5 py-2.5 text-sm hover:bg-ivory-deep/40">
+                Your account &amp; sign-in
               </Link>
               <Link href="/" className="block px-3.5 py-2.5 text-sm hover:bg-ivory-deep/40">
                 View storefront
