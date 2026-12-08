@@ -1,39 +1,17 @@
 "use client";
 
-// Convenience wrapper so admin pages can log an action in one call instead of
-// wiring actor name/id through every mutation:
-//   const audit = useAudit();
-//   audit("product.price_updated", "products", "Changed price...", { resourceId, before, after });
+// Audit entries are written by the API for every admin change (see
+// AdminAuditInterceptor in momen-api): the browser can no longer post them,
+// so nobody can leave out or invent their own trail. Pages still call
+// `audit(...)`; it does nothing, and the calls can be removed as pages are
+// next touched.
 
 import { useCallback } from "react";
-import { useAdminAuth } from "./auth-context";
-import { useAdminStore } from "./store";
 import type { PermissionResource } from "./types";
 
 export function useAudit() {
-  const { currentUser } = useAdminAuth();
-  const { logAudit } = useAdminStore();
-
   return useCallback(
-    (
-      action: string,
-      resource: PermissionResource | "system",
-      summary: string,
-      opts?: { resourceId?: string; before?: unknown; after?: unknown }
-    ) => {
-      logAudit({
-        actorId: currentUser?.id ?? "system",
-        actorName: currentUser?.name ?? "System",
-        action,
-        resource,
-        summary,
-        resourceId: opts?.resourceId,
-        before: opts?.before,
-        after: opts?.after,
-        ip: "—",
-        device: typeof navigator !== "undefined" ? navigator.userAgent.split(") ")[0]?.split("(")[1] ?? "—" : "—",
-      });
-    },
-    [currentUser, logAudit]
+    (...args: [action: string, resource: PermissionResource | "system", summary: string, opts?: { resourceId?: string; before?: unknown; after?: unknown }]) => void args,
+    [],
   );
 }

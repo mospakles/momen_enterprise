@@ -119,7 +119,6 @@ interface AdminStoreValue {
   upsertRole: (r: Role) => void;
 
   auditLogs: AuditLogEntry[];
-  logAudit: (entry: Omit<AuditLogEntry, "id" | "date">) => void;
 
   // Production & delivery
   productionStaff: ProductionStaff[];
@@ -663,19 +662,9 @@ export function AdminStoreProvider({ children }: { children: React.ReactNode }) 
 
   const upsertRole = useCallback((r: Role) => {
     const exists = roles.some((x) => x.id === r.id);
-    void apiRequest<Record<string, unknown>>(exists ? `/admin/roles/${r.id}` : "/admin/roles", { method: exists ? "PUT" : "POST", body: { name: r.name, description: r.description, isSystem: r.isSystem, permissions: r.permissions } })
+    void apiRequest<Record<string, unknown>>(exists ? `/admin/roles/${r.id}` : "/admin/roles", { method: exists ? "PUT" : "POST", body: { name: r.name, description: r.description, permissions: r.permissions } })
       .then((saved) => setRoles((prev) => exists ? prev.map((x) => x.id === r.id ? normalizeRole(saved) : x) : [normalizeRole(saved), ...prev])).catch(mutationFailed);
   }, [roles, setRoles]);
-
-  const logAudit = useCallback((entry: Omit<AuditLogEntry, "id" | "date">) => {
-    const { actorId: _actorId, actorName: _actorName, ip: _ip, resource, ...body } = entry;
-    void apiRequest<Record<string, unknown>>("/admin/audit-logs", {
-      method: "POST",
-      body: { ...body, ...(resource === "system" ? {} : { resource }) },
-    }).then((saved) => {
-      setAuditLogs((prev) => [{ ...saved, date: String(saved.createdAt), resource: (saved.resource ?? "system") as AuditLogEntry["resource"] } as AuditLogEntry, ...prev].slice(0, 500));
-    }).catch(mutationFailed);
-  }, [setAuditLogs]);
 
   const upsertDeliveryZone = useCallback((z: DeliveryZone) => {
     const exists = deliveryZones.some((x) => x.id === z.id);
@@ -857,7 +846,7 @@ export function AdminStoreProvider({ children }: { children: React.ReactNode }) 
       customers, upsertCustomer, addCustomerNote,
       adminUsers, upsertAdminUser, deleteAdminUser,
       roles, upsertRole,
-      auditLogs, logAudit,
+      auditLogs,
       productionStaff, setProductionStaff,
       productionTimelineRules, setProductionTimelineRules,
       deliveryZones, upsertDeliveryZone, deleteDeliveryZone,
@@ -889,7 +878,7 @@ export function AdminStoreProvider({ children }: { children: React.ReactNode }) 
       sizeOptions, upsertSizeOption, deleteSizeOption,
       customers, upsertCustomer, addCustomerNote,
       adminUsers, upsertAdminUser, deleteAdminUser, roles, upsertRole,
-      auditLogs, logAudit, productionStaff, setProductionStaff, productionTimelineRules, setProductionTimelineRules,
+      auditLogs, productionStaff, setProductionStaff, productionTimelineRules, setProductionTimelineRules,
       deliveryZones, upsertDeliveryZone, deleteDeliveryZone,
       paymentProviders, setPaymentProviders, refunds, requestRefund, updateRefundStatus, processRefund, resolveRefund,
       coupons, upsertCoupon, deleteCoupon, giftCards, upsertGiftCard,

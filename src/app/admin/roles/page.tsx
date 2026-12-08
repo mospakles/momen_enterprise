@@ -5,7 +5,7 @@ import { useAdminStore } from "@/lib/admin/store";
 import { useAdminAuth } from "@/lib/admin/auth-context";
 import { useAudit } from "@/lib/admin/use-audit";
 import type { PermissionAction, PermissionResource, Role } from "@/lib/admin/types";
-import { PageHeader, Card, Badge, Modal } from "@/components/admin/ui/primitives";
+import { PageHeader, Card, Modal } from "@/components/admin/ui/primitives";
 import { Field, TextareaField } from "@/components/admin/ui/form";
 import { Button } from "@/components/ui/Button";
 
@@ -35,14 +35,24 @@ const RESOURCES: { key: PermissionResource; label: string }[] = [
 
 export default function AdminRolesPage() {
   const { roles, upsertRole, adminUsers } = useAdminStore();
-  const { can } = useAdminAuth();
+  const { can, currentUser } = useAdminAuth();
   const audit = useAudit();
   const [activeRoleId, setActiveRoleId] = useState(roles[0]?.id ?? "");
   const [creating, setCreating] = useState(false);
   const canEdit = can("admin_users", "edit");
 
   const role = roles.find((r) => r.id === activeRoleId) ?? roles[0];
-  const locked = role?.id === "super-admin";
+  // The API refuses changes to built-in roles and to the role you hold.
+  const lockedReason = !role
+    ? null
+    : role.isSystem || role.id === "super-admin"
+      ? "Built-in roles can't be changed. Create a new role to give a different set of access."
+      : role.id === currentUser?.roleId
+        ? "This is your own role. Ask another admin to change it."
+        : Object.entries(role.permissions).some(([resource, actions]) => (actions ?? []).some((a) => !can(resource as PermissionResource, a)))
+          ? "This role has access you don't have, so only an admin with at least that access can change it."
+          : null;
+  const locked = Boolean(lockedReason);
 
   function toggle(resource: PermissionResource, action: PermissionAction) {
     if (!role || locked || !canEdit) return;
@@ -78,7 +88,7 @@ export default function AdminRolesPage() {
             <Card className="mb-4">
               <p className="font-display text-lg">{role.name}</p>
               <p className="mt-1 text-sm text-ink/55">{role.description}</p>
-              {locked && <Badge tone="brass">Full access — not editable</Badge>}
+              {lockedReason && <p className="mt-3 text-xs text-ink/60">{lockedReason}</p>}
             </Card>
 
             <div className="overflow-x-auto border border-line bg-ivory">
@@ -101,7 +111,8 @@ export default function AdminRolesPage() {
                             type="checkbox"
                             checked={Boolean(role.permissions[r.key]?.includes(a))}
                             onChange={() => toggle(r.key, a)}
-                            disabled={locked || !canEdit}
+                            // You can only grant access you have yourself.
+                            disabled={locked || !canEdit || !can(r.key, a)}
                             className="accent-brass disabled:opacity-40"
                           />
                         </td>

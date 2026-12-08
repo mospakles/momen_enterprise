@@ -5,10 +5,10 @@ import { useAdminStore } from "@/lib/admin/store";
 import { useAdminAuth } from "@/lib/admin/auth-context";
 import { useAudit } from "@/lib/admin/use-audit";
 import { formatDate } from "@/lib/format";
-import type { AdminUser, AdminUserStatus } from "@/lib/admin/types";
+import type { AdminUser, AdminUserStatus, PermissionResource } from "@/lib/admin/types";
 import { PageHeader, StatusPill, Modal, ConfirmDialog } from "@/components/admin/ui/primitives";
 import { DataTable, Column } from "@/components/admin/ui/DataTable";
-import { Field, SelectField, Toggle } from "@/components/admin/ui/form";
+import { Field, SelectField } from "@/components/admin/ui/form";
 import { Button } from "@/components/ui/Button";
 
 function genId() {
@@ -70,7 +70,10 @@ export default function AdminUsersPage() {
       {(editing || creating) && (
         <UserModal
           user={editing}
-          roles={roles}
+          // Only roles within your own access can be given (the API refuses
+          // the rest), and your own role can only be changed by someone else.
+          roles={roles.filter((r) => Object.entries(r.permissions).every(([resource, actions]) => (actions ?? []).every((a) => can(resource as PermissionResource, a))) || r.id === editing?.roleId)}
+          ownAccount={Boolean(editing && editing.id === currentUser?.id)}
           onCancel={() => { setEditing(null); setCreating(false); }}
           onSave={save}
           onDelete={editing && editing.id !== currentUser?.id ? () => setConfirmDelete(editing.id) : undefined}
@@ -102,9 +105,11 @@ function UserModal({
   onCancel,
   onSave,
   onDelete,
+  ownAccount,
 }: {
   user: AdminUser | null;
   roles: { id: string; name: string }[];
+  ownAccount: boolean;
   onCancel: () => void;
   onSave: (u: AdminUser) => void;
   onDelete?: () => void;
@@ -118,8 +123,16 @@ function UserModal({
       <div className="space-y-4">
         <Field label="Full Name" required value={form.name} onChange={(v) => set("name", v)} />
         <Field label="Email" required type="email" value={form.email} onChange={(v) => set("email", v)} />
-        <SelectField label="Role" value={form.roleId} onChange={(v) => set("roleId", v)} options={roles.map((r) => ({ value: r.id, label: r.name }))} />
-        <Toggle label="Require Two-Factor Authentication" checked={form.twoFactorEnabled} onChange={(v) => set("twoFactorEnabled", v)} />
+        {ownAccount ? (
+          <p className="text-xs text-ink/55">Role: {roles.find((r) => r.id === form.roleId)?.name ?? form.roleId}. Another admin has to change your own role.</p>
+        ) : (
+          <SelectField label="Role" value={form.roleId} onChange={(v) => set("roleId", v)} options={roles.map((r) => ({ value: r.id, label: r.name }))} />
+        )}
+        {user && (
+          <p className="text-xs text-ink/55">
+            Two-factor: {user.twoFactorEnabled ? "on" : "off"}. Each admin turns it on for their own account.
+          </p>
+        )}
       </div>
       <div className="mt-6 flex gap-3">
         <Button onClick={() => onSave(form.id ? form : { ...form, id: genId() })} disabled={!form.name || !form.email}>
