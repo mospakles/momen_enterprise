@@ -30,7 +30,10 @@ export default function AdminSystemHealthPage() {
               <p className="font-medium">{c.name}</p>
               <StatusPill status={c.status} />
             </div>
-            <p className="mt-2 text-xs text-ink/45">{c.latencyMs ? `${c.latencyMs}ms latency` : "—"}</p>
+            {c.detail && (
+              <p className={`mt-2 text-sm ${c.status === "operational" ? "text-ink/60" : "text-ink"}`}>{c.detail}</p>
+            )}
+            {c.latencyMs ? <p className="mt-2 text-xs text-ink/45">{c.latencyMs}ms latency</p> : null}
             <p className="text-xs text-ink/35">Checked {formatDate(c.lastCheckedAt)}</p>
           </Card>
         ))}
@@ -45,8 +48,8 @@ export default function AdminSystemHealthPage() {
       <Card className="mt-6">
         <p className="eyebrow mb-2">About This Environment</p>
         <p className="text-sm text-ink/60">
-          These checks are reported by the platform API and reflect database connectivity plus configured payment and
-          email services. Refresh the page after changing infrastructure credentials or provider configuration.
+          These checks are reported by the platform API and reflect database connectivity, whether uploaded files are
+          stored on a persistent volume, and configured payment and email services. Refresh the page after changing infrastructure credentials or provider configuration.
         </p>
       </Card>
     </div>

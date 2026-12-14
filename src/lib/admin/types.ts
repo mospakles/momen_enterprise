@@ -414,6 +414,8 @@ export interface SystemHealthCheck {
   name: string;
   status: "operational" | "degraded" | "down";
   latencyMs?: number;
+  /** Plain-language explanation from the API, e.g. what is wrong and how to fix it. */
+  detail?: string;
   lastCheckedAt: string;
 }
 
