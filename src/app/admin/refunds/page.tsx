@@ -241,6 +241,19 @@ export default function AdminRefundsPage() {
   );
 }
 
+/** Finds the order for what an admin typed: the order number, or the
+ * payment reference from a Paystack receipt or dashboard (saved on the
+ * order, and shaped `<order number>-<timestamp>`). */
+function findOrderForRefund(orders: import("@/lib/types").Order[], typed: string) {
+  const q = typed.trim().toLowerCase();
+  if (!q) return undefined;
+  return (
+    orders.find((o) => o.id.toLowerCase() === q) ??
+    orders.find((o) => o.transactionId?.toLowerCase() === q) ??
+    orders.find((o) => q.replace(/-\d{10,}$/, "") === o.id.toLowerCase())
+  );
+}
+
 function RequestRefundModal({
   orders,
   onCancel,
@@ -254,16 +267,27 @@ function RequestRefundModal({
   const [type, setType] = useState<"full" | "partial">("full");
   const [amount, setAmount] = useState(0);
   const [reason, setReason] = useState("");
-  const order = orders.find((o) => o.id.toLowerCase() === orderId.trim().toLowerCase());
+  const order = findOrderForRefund(orders, orderId);
+  // Fill the full amount once the order is found (and when it changes).
+  const [filledFor, setFilledFor] = useState<string | null>(null);
+  if (order && type === "full" && filledFor !== order.id) {
+    setFilledFor(order.id);
+    setAmount(order.total);
+  }
 
   return (
     <div className="fixed inset-0 z-[95] flex items-center justify-center bg-ink/50 p-4" onClick={onCancel}>
       <div className="w-full max-w-md border border-line bg-ivory p-6" onClick={(e) => e.stopPropagation()}>
         <h2 className="mb-5 font-display text-xl">New Refund Request</h2>
         <div className="space-y-4">
-          <Field label="Order Number" required value={orderId} onChange={setOrderId} placeholder="e.g. MOM-104213" />
-          {orderId && !order && <p className="text-xs text-error">No order found with that number.</p>}
-          {order && <p className="text-xs text-ink/50">{order.address.fullName} · {formatNaira(order.total)}</p>}
+          <Field label="Order number or payment reference" required value={orderId} onChange={setOrderId} placeholder="e.g. MOM-104213" />
+          {orderId.trim() && !order && <p className="text-xs text-error">No order found with that order number or payment reference.</p>}
+          {order && (
+            <p className="text-xs text-ink/50">
+              {order.id.toLowerCase() !== orderId.trim().toLowerCase() && <>Order {order.id} · </>}
+              {order.address.fullName} · {formatNaira(order.total)}
+            </p>
+          )}
           <SelectField label="Type" value={type} onChange={(v) => { setType(v); if (v === "full" && order) setAmount(order.total); }} options={[{ value: "full", label: "Full Refund" }, { value: "partial", label: "Partial Refund" }]} />
           <NumberField label="Amount (₦)" value={amount} onChange={setAmount} min={0} />
           <TextareaField label="Reason" value={reason} onChange={setReason} rows={2} />

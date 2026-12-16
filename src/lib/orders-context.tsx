@@ -99,6 +99,8 @@ interface OrdersContextValue {
   ) => Promise<void>;
 }
 
+const ADMIN_REFRESH_MS = 60_000;
+
 const OrdersContext = createContext<OrdersContextValue | null>(null);
 
 function toApiStatus(status: OrderStatus) {
@@ -114,19 +116,28 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [isReady, setIsReady] = useState(false);
 
-  const refreshOrders = useCallback(async () => {
+  const inFlight = useRef(false);
+  const loadedOnce = useRef(false);
+
+  /** `background` refreshes (tab focus, the admin timer) keep the current
+   * list if the request fails, so a network blip doesn't empty the page. */
+  const refreshOrders = useCallback(async (background = false) => {
     const isAdmin = window.location.pathname.startsWith("/admin");
     if (!isAdmin && !currentUser) {
       setOrders([]);
       setIsReady(true);
       return;
     }
+    if (background && inFlight.current) return;
+    inFlight.current = true;
     try {
       const path = isAdmin ? "/admin/orders" : "/orders/mine";
       setOrders((await apiRequest<Order[]>(path)).map(withCurrentOrderImages));
+      loadedOnce.current = true;
     } catch {
-      setOrders([]);
+      if (!background || !loadedOnce.current) setOrders([]);
     } finally {
+      inFlight.current = false;
       setIsReady(true);
     }
   }, [currentUser]);
@@ -137,6 +148,24 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
     const reload = () => void refreshOrders();
     window.addEventListener("momen:auth-changed", reload);
     return () => window.removeEventListener("momen:auth-changed", reload);
+  }, [refreshOrders]);
+
+  // Payments confirm in the background (Paystack webhooks, the unpaid-order
+  // sweeper), so a list loaded earlier goes stale. Reload when the tab comes
+  // back into view, and every minute while an admin has it open.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshOrders(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible" && window.location.pathname.startsWith("/admin"))
+        void refreshOrders(true);
+    }, ADMIN_REFRESH_MS);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(timer);
+    };
   }, [refreshOrders]);
 
   const replaceOrder = useCallback((incoming: Order) => {
